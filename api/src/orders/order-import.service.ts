@@ -2,6 +2,7 @@ import { preserveImportedProgress } from './imported-statuses';
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
 import type { ExternalOrder } from '../marketplace-connectors/core/marketplace-types';
+import { MarketplaceConnectorError } from '../marketplace-connectors/core/marketplace-errors';
 import { MarketplaceListing } from '../marketplace-connectors/mercado-livre/entities/marketplace-listing.entity';
 import { MarketplaceOrderImport } from '../marketplace-connectors/mercado-livre/entities/marketplace-order-import.entity';
 import { MarketplaceOrderImportItem } from '../marketplace-connectors/mercado-livre/entities/marketplace-order-import-item.entity';
@@ -52,7 +53,11 @@ export class OrderImportService {
     external: ExternalOrder,
     reprocessing = false,
   ) {
-    const imported = await this.db.transaction(async (m) => {
+    this.validateExternalDates(connection, external);
+    return this.db.transaction(async (m) => {
+      // Serialize all imports of the same external order, including webhook and
+      // reconciliation. The existing unique indexes remain the final guard.
+      await this.lockExternalOrder(m, connection, external.externalId);
       const repository = m.getRepository(MarketplaceOrderImport);
       let record = await repository.findOneBy({
         companyId: connection.companyId,
@@ -76,6 +81,10 @@ export class OrderImportService {
         shipmentId:
           typeof external.metadata.shipmentId === 'string'
             ? external.metadata.shipmentId
+            : null,
+        marketplacePackId:
+          typeof external.metadata.marketplacePackId === 'string'
+            ? external.metadata.marketplacePackId
             : null,
         lastSyncedAt: new Date(),
       });
@@ -101,17 +110,39 @@ export class OrderImportService {
           }),
         ),
       );
-      return record;
+      return this.importMarketplace(
+        connection,
+        external,
+        record,
+        reprocessing,
+        m,
+      );
     });
-    return this.importMarketplace(connection, external, imported, reprocessing);
+  }
+  private validateExternalDates(
+    connection: SalesChannelConnection,
+    external: ExternalOrder,
+  ) {
+    for (const [field, value] of [
+      ['date_created', external.purchasedAt],
+      ['external_updated_at', external.updatedAt],
+    ] as const)
+      if (!(value instanceof Date) || !Number.isFinite(value.getTime()))
+        throw new MarketplaceConnectorError(
+          'INVALID_PROVIDER_RESPONSE',
+          `Data externa inválida: ${field}; marketplace=${connection.channel?.code ?? 'UNKNOWN'} connectionId=${connection.id} externalOrderId=${external.externalId}`,
+        );
   }
   async importMarketplace(
     connection: SalesChannelConnection,
     external: ExternalOrder,
     imported: MarketplaceOrderImport,
     reprocessing = false,
+    manager?: EntityManager,
   ) {
-    return this.db.transaction(async (m) => {
+    this.validateExternalDates(connection, external);
+    const work = async (m: EntityManager) => {
+      await this.lockExternalOrder(m, connection, external.externalId);
       const repo = m.getRepository(Order);
       let order = await repo
         .createQueryBuilder('o')
@@ -159,6 +190,7 @@ export class OrderImportService {
         marketplaceOrderImportId: imported.id,
         externalOrderId: external.externalId,
         externalOrderNumber: external.externalNumber,
+        marketplacePackId: imported.marketplacePackId,
         status: mapped.order,
         processingStatus: OrderProcessingStatus.IMPORTING,
         paymentStatus: mapped.payment,
@@ -228,7 +260,18 @@ export class OrderImportService {
           occurredAt: external.updatedAt,
         });
       return order;
-    });
+    };
+    return manager ? work(manager) : this.db.transaction(work);
+  }
+  private async lockExternalOrder(
+    m: EntityManager,
+    connection: SalesChannelConnection,
+    externalOrderId: string,
+  ) {
+    await m.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [
+      `${connection.companyId}:${connection.id}`,
+      externalOrderId,
+    ]);
   }
   private async nextNumber(m: EntityManager, companyId: string) {
     await m.query(

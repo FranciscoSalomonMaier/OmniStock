@@ -265,6 +265,10 @@ export class MercadoLivreProcessor extends WorkerHost {
         typeof order.metadata.shipmentId === 'string'
           ? order.metadata.shipmentId
           : null,
+      marketplacePackId:
+        typeof order.metadata.marketplacePackId === 'string'
+          ? order.metadata.marketplacePackId
+          : null,
       lastSyncedAt: new Date(),
     });
     entity = await this.orders.save(entity);

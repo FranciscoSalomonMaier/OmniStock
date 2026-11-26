@@ -115,6 +115,8 @@ export class MarketplaceOrderProcessor extends WorkerHost {
         attempt: job.attemptsMade + 1,
         duration: Date.now() - started,
         result: final ? 'dead_letter' : 'retry',
+        errorCode: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
+        attemptsExhausted: final,
       });
       throw error;
     }

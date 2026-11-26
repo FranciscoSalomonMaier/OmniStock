@@ -83,7 +83,7 @@ export class OrdersService {
       .where('o.company_id=:companyId', { companyId });
     if (q.search)
       qb.andWhere(
-        `(CAST(o.internal_number AS text) ILIKE :search OR o.external_order_id ILIKE :search OR cu.name ILIKE :search OR EXISTS(SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND oi.company_id=o.company_id AND (oi.sku_snapshot ILIKE :search OR oi.name_snapshot ILIKE :search)))`,
+        `(CAST(o.internal_number AS text) ILIKE :search OR o.external_order_id ILIKE :search OR o.marketplace_pack_id ILIKE :search OR cu.name ILIKE :search OR EXISTS(SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND oi.company_id=o.company_id AND (oi.sku_snapshot ILIKE :search OR oi.name_snapshot ILIKE :search)))`,
         { search: `%${q.search}%` },
       );
     if (q.internalNumber) qb.andWhere('o.internal_number=:internalNumber', q);
@@ -133,6 +133,7 @@ export class OrdersService {
           'o.id AS id',
           'o.internal_number AS "internalNumber"',
           'o.external_order_id AS "externalOrderId"',
+          'o.marketplace_pack_id AS "marketplacePackId"',
           'o.source AS source',
           'ch.name AS "channelName"',
           'cn.display_name AS "connectionName"',
@@ -368,6 +369,7 @@ export class OrdersService {
     const external: ExternalOrder = {
       externalId: imp.externalOrderId,
       externalNumber: imp.externalOrderId,
+      // Preserve the pack separately: several orders can share one pack.
       status: imp.status,
       paymentStatus: imp.paymentStatus ?? 'unknown',
       shippingStatus: imp.shippingStatus ?? 'unknown',
@@ -403,7 +405,10 @@ export class OrdersService {
       discountAmount: 0,
       totalAmount: Number(imp.totalAmount),
       currency: imp.currency,
-      metadata: { shipmentId: imp.shipmentId },
+      metadata: {
+        shipmentId: imp.shipmentId,
+        marketplacePackId: imp.marketplacePackId,
+      },
     };
     return this.importer.importMarketplace(connection, external, imp, true);
   }

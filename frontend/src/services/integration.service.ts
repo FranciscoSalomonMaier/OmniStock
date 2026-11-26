@@ -5,6 +5,7 @@ import type {
   MarketplaceListing,
   MarketplaceOrder,
   MarketplaceSyncRun,
+  MarketplaceOrderQueueRun,
   SalesChannel,
 } from "../types/integration";
 export const integrationService = {
@@ -47,6 +48,10 @@ export const integrationService = {
   runs: (id: string) =>
     apiRequest<MarketplaceSyncRun[]>(
       `/integrations/mercado-livre/connections/${id}/sync-runs`,
+    ),
+  orderQueueRuns: (id: string) =>
+    apiRequest<MarketplaceOrderQueueRun[]>(
+      `/marketplace-accounts/${id}/order-sync-status`,
     ),
   validate: (id: string) =>
     apiRequest(`/sales-channel-connections/${id}/validate`, { method: "POST" }),

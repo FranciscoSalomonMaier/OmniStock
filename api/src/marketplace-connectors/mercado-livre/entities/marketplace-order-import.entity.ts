@@ -14,6 +14,13 @@ export class MarketplaceOrderImport {
   @Column({ name: 'connection_id', type: 'uuid' }) connectionId: string;
   @Column({ name: 'external_order_id', type: 'varchar', length: 80 })
   externalOrderId: string;
+  @Column({
+    name: 'marketplace_pack_id',
+    type: 'varchar',
+    length: 80,
+    nullable: true,
+  })
+  marketplacePackId: string | null;
   @Column({ type: 'varchar', length: 60 }) status: string;
   @Column({
     name: 'payment_status',

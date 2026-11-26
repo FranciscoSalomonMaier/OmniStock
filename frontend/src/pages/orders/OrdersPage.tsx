@@ -103,7 +103,7 @@ export function OrdersPage({ issuesOnly = false }: { issuesOnly?: boolean }) {
       </div>
       <div className="order-filters">
         <input
-          placeholder="Número, cliente, SKU ou produto"
+          placeholder="Número interno, pedido, venda, cliente ou SKU"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -208,6 +208,12 @@ export function OrdersPage({ issuesOnly = false }: { issuesOnly?: boolean }) {
                   <td>
                     {o.externalOrderId ?? "Manual"}
                     <br />
+                    {o.marketplacePackId && (
+                      <small>
+                        Venda #{o.marketplacePackId}
+                        <br />
+                      </small>
+                    )}
                     <small>{o.channelName ?? "OmniStock"}</small>
                   </td>
                   <td>{o.customerName}</td>

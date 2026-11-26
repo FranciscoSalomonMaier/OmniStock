@@ -67,6 +67,7 @@ export interface MarketplaceListing {
 export interface MarketplaceOrder {
   id: string;
   externalOrderId: string;
+  marketplacePackId: string | null;
   status: string;
   paymentStatus: string | null;
   shippingStatus: string | null;
@@ -93,4 +94,23 @@ export interface MarketplaceSyncRun {
   errorCode: string | null;
   errorMessage: string | null;
   createdAt: string;
+}
+export interface MarketplaceOrderQueueRun {
+  jobId: string;
+  createdAt: string;
+  status:
+    | "SEARCHING"
+    | "PROCESSING"
+    | "COMPLETED_EMPTY"
+    | "COMPLETED"
+    | "COMPLETED_WITH_FAILURES"
+    | "FAILED"
+    | "HISTORY_INCOMPLETE";
+  found: number;
+  enqueued: number;
+  processed: number;
+  imported: number;
+  ignored: number;
+  failed: number;
+  attemptsExhausted: number;
 }

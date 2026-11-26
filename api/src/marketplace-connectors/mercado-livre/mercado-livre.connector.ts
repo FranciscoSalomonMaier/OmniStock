@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SalesChannelCode } from '../../sales-channels/enums/sales-channel.enums';
 import type { MarketplaceConnector } from '../core/marketplace-connector.interface';
@@ -36,8 +36,10 @@ import type {
   MercadoLivreItem,
   MercadoLivreOrder,
 } from './mercado-livre.types';
+import { resolveMercadoLivreOrderDates } from './mercado-livre-order-date';
 @Injectable()
 export class MercadoLivreConnector implements MarketplaceConnector {
+  private readonly log = new Logger(MercadoLivreConnector.name);
   readonly channelCode = SalesChannelCode.MERCADO_LIVRE;
   readonly enabled: boolean;
   private readonly authBase: string;
@@ -164,7 +166,9 @@ export class MercadoLivreConnector implements MarketplaceConnector {
       input.updatedSince,
     );
     return {
-      items: page.results.map((order) => this.mapOrder(order)),
+      items: page.results.map((order) =>
+        this.mapOrder(order, input.context.connectionId),
+      ),
       nextCursor:
         offset + page.paging.limit < page.paging.total
           ? String(offset + page.paging.limit)
@@ -184,7 +188,7 @@ export class MercadoLivreConnector implements MarketplaceConnector {
         'RESOURCE_NOT_FOUND',
         'Pedido não encontrado para esta conta.',
       );
-    return this.mapOrder(order);
+    return this.mapOrder(order, input.context.connectionId);
   }
   async updateStock(input: UpdateStockInput): Promise<UpdateStockResult> {
     if (
@@ -311,15 +315,27 @@ export class MercadoLivreConnector implements MarketplaceConnector {
       variationId: String(v.id),
     }));
   }
-  private mapOrder(order: MercadoLivreOrder): ExternalOrder {
+  private mapOrder(
+    order: MercadoLivreOrder,
+    connectionId: string,
+  ): ExternalOrder {
+    const dates = resolveMercadoLivreOrderDates(order, connectionId);
+    if (dates.updatedAtField !== 'date_last_updated')
+      this.log.warn({
+        event: 'marketplace.order.date_fallback',
+        marketplace: 'MERCADO_LIVRE',
+        connectionId,
+        externalOrderId: String(order.id),
+        selectedField: dates.updatedAtField,
+      });
     return {
       externalId: String(order.id),
       externalNumber: String(order.id),
       status: order.status,
       paymentStatus: order.payments?.[0]?.status ?? 'unknown',
       shippingStatus: order.shipping ? 'pending' : 'not_applicable',
-      purchasedAt: new Date(order.date_created),
-      updatedAt: new Date(order.date_last_updated),
+      purchasedAt: dates.purchasedAt,
+      updatedAt: dates.updatedAt,
       buyer: {
         name: order.buyer?.nickname ?? 'Comprador',
         document: null,
@@ -352,6 +368,7 @@ export class MercadoLivreConnector implements MarketplaceConnector {
       currency: order.currency_id,
       metadata: {
         shipmentId: order.shipping?.id ? String(order.shipping.id) : null,
+        marketplacePackId: order.pack_id == null ? null : String(order.pack_id),
       },
     };
   }

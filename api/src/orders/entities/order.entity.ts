@@ -53,6 +53,13 @@ export class Order {
   })
   externalOrderId: string | null;
   @Column({
+    name: 'marketplace_pack_id',
+    type: 'varchar',
+    length: 80,
+    nullable: true,
+  })
+  marketplacePackId: string | null;
+  @Column({
     name: 'external_order_number',
     type: 'varchar',
     length: 100,

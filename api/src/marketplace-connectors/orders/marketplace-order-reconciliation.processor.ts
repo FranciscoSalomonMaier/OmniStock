@@ -1,5 +1,5 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job, Queue } from 'bullmq';
@@ -38,6 +38,9 @@ export class MarketplaceOrderScheduleService implements OnModuleInit {
 }
 @Processor(MARKETPLACE_ORDER_RECONCILIATION_QUEUE, { concurrency: 1 })
 export class MarketplaceOrderReconciliationProcessor extends WorkerHost {
+  private readonly log = new Logger(
+    MarketplaceOrderReconciliationProcessor.name,
+  );
   constructor(
     @InjectRepository(SalesChannelConnection)
     private connections: Repository<SalesChannelConnection>,
@@ -122,7 +125,7 @@ export class MarketplaceOrderReconciliationProcessor extends WorkerHost {
             connection.id,
             order.externalId,
             'PERIODIC_SYNC',
-            { correlationId: undefined },
+            { correlationId: d.correlationId },
           );
           count++;
         }
@@ -136,8 +139,27 @@ export class MarketplaceOrderReconciliationProcessor extends WorkerHost {
       state.lockUntil = null;
       state.lastError = null;
       await this.states.save(state);
+      this.log.log({
+        event: 'marketplace.order.reconciliation.enqueued',
+        companyId: d.companyId,
+        marketplaceAccountId: connection.id,
+        correlationId: d.correlationId,
+        found: count,
+        enqueued: count,
+        pages,
+        stage: 'ENQUEUED',
+      });
+      // This result covers discovery and enqueueing only. Import outcomes are
+      // reported separately by the import queue, not inferred from this state.
       return { count, pages };
     } catch (error) {
+      this.log.error({
+        event: 'marketplace.order.reconciliation.failed',
+        companyId: d.companyId,
+        marketplaceAccountId: connection.id,
+        correlationId: d.correlationId,
+        errorCode: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
+      });
       state.lockUntil = null;
       state.lastError = (
         error instanceof Error ? error.message : 'Falha na reconciliação.'

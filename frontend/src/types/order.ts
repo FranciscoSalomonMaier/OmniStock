@@ -2,6 +2,7 @@ export interface OrderListItem {
   id: string;
   internalNumber: string;
   externalOrderId: string | null;
+  marketplacePackId: string | null;
   source: string;
   channelName: string | null;
   connectionName: string | null;
@@ -47,7 +48,13 @@ export interface OrderDetails extends OrderListItem {
     currency: string;
     productId: string | null;
     externalItemId: string | null;
-    components: Array<{ id: string; productId: string; productName: string; quantityPerBundle: string; quantityConsumed: string }>;
+    components: Array<{
+      id: string;
+      productId: string;
+      productName: string;
+      quantityPerBundle: string;
+      quantityConsumed: string;
+    }>;
     inventoryReservationId: string | null;
     reserved: boolean;
     inventory: {

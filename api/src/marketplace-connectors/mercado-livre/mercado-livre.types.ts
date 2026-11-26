@@ -53,8 +53,11 @@ export interface MercadoLivreOrderSearchResponse {
 export interface MercadoLivreOrder {
   id: number;
   status: string;
-  date_created: string;
-  date_last_updated: string;
+  date_created?: string | null;
+  date_closed?: string | null;
+  date_last_updated?: string | null;
+  last_updated?: string | null;
+  pack_id?: number | string | null;
   total_amount: number;
   currency_id: string;
   seller: { id: number };
