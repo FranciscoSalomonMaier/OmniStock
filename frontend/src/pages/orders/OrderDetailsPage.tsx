@@ -42,13 +42,13 @@ export function OrderDetailsPage() {
     }
   }
   async function retryStock() {
-    if (!window.confirm("Deseja tentar reservar o estoque novamente?")) return;
+    if (!window.confirm("Deseja tentar baixar o estoque deste pedido novamente?")) return;
     setBusy(true);
     try {
       await orderService.retryStock(id);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao tentar reservar.");
+      setError(e instanceof Error ? e.message : "Falha ao tentar baixar o estoque.");
     } finally {
       setBusy(false);
     }
@@ -106,36 +106,9 @@ export function OrderDetailsPage() {
           )}
           {canReprocess && o.processingStatus === "PENDING_STOCK" && (
             <button disabled={busy} onClick={() => void retryStock()}>
-              Tentar reserva
+              Tentar baixa
             </button>
           )}
-          {canCancel &&
-            o.processingStatus === "READY_FOR_BILLING" &&
-            o.orderStatus !== "CANCELED" && (
-              <button
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Dar baixa em todos os componentes reservados deste pedido?",
-                    )
-                  ) {
-                    setBusy(true);
-                    orderService
-                      .completeStock(id)
-                      .then(load)
-                      .catch((e) =>
-                        setError(
-                          e instanceof Error ? e.message : "Falha na baixa.",
-                        ),
-                      )
-                      .finally(() => setBusy(false));
-                  }
-                }}
-              >
-                Dar baixa no estoque
-              </button>
-            )}
           {canCancel && !["CANCELED", "DELIVERED"].includes(o.orderStatus) && (
             <button className="danger" onClick={() => void cancel()}>
               Cancelar
@@ -172,7 +145,6 @@ export function OrderDetailsPage() {
                 <th>Total</th>
                 <th>Vínculo</th>
                 <th>Disponível</th>
-                <th>Reserva</th>
               </tr>
             </thead>
             <tbody>
@@ -200,7 +172,6 @@ export function OrderDetailsPage() {
                   <td>{i.netAmount}</td>
                   <td>{i.productId ? "Vinculado" : "Pendente"}</td>
                   <td>{i.inventory?.availableQuantity ?? "—"}</td>
-                  <td>{i.reserved ? "Efetuada" : "Não efetuada"}</td>
                 </tr>
               ))}
             </tbody>

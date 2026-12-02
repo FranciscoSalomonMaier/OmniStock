@@ -19,6 +19,11 @@ import { InventoryBalance } from './inventory-balance.entity';
   unique: true,
   where: '"idempotency_key" IS NOT NULL',
 })
+@Index('UQ_order_sale_component', ['companyId', 'productId', 'referenceId'], {
+  unique: true,
+  where:
+    '"type" = \'SALE_COMPLETED\' AND "reference_type" = \'ORDER\' AND "reference_id" IS NOT NULL',
+})
 export class InventoryMovement {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column({ name: 'company_id', type: 'uuid' }) companyId: string;

@@ -38,6 +38,8 @@ export { units, decimal } from './quantity';
 import { BundlesCompositionService } from '../product_bundles/bundles-composition/bundles-composition.service';
 import { ProductBundle } from '../product_bundles/entities/product_bundle.entity';
 
+export class InsufficientOrderStockError extends ConflictException {}
+
 @Injectable()
 export class InventoryService {
   constructor(
@@ -460,6 +462,216 @@ export class InventoryService {
         results.push(reservation);
       }
       return results;
+    };
+    return manager ? work(manager) : this.db.transaction(work);
+  }
+  async sellOrderItems(
+    companyId: string,
+    items: Array<{ orderItemId: string; productId: string; quantity: string }>,
+    manager?: EntityManager,
+  ) {
+    const work = async (m: EntityManager) => {
+      await this.bundles.lock(companyId, m);
+      const grouped = new Map<string, typeof items>();
+      for (const item of items) {
+        if (units(item.quantity) <= 0n)
+          throw new BadRequestException('Quantidade positiva obrigatória.');
+        const group = grouped.get(item.productId) ?? [];
+        if (group.some((x) => x.orderItemId === item.orderItemId))
+          throw new ConflictException('Componente duplicado no pedido.');
+        group.push(item);
+        grouped.set(item.productId, group);
+      }
+      const legacyReferences = new Set<string>();
+      const legacyItemIds = new Set<string>();
+      for (const [productId, group] of [...grouped].sort(([a], [b]) =>
+        a.localeCompare(b),
+      )) {
+        await this.product(m, companyId, productId);
+        if (
+          await this.bundles.getActiveBundleForProduct(productId, companyId, m)
+        )
+          throw new ConflictException(
+            'Snapshot precisa conter produtos físicos.',
+          );
+        await m
+          .createQueryBuilder()
+          .insert()
+          .into(InventoryBalance)
+          .values({
+            companyId,
+            productId,
+            currentQuantity: '0',
+            reservedQuantity: '0',
+          })
+          .orIgnore()
+          .execute();
+        const balance = await m
+          .getRepository(InventoryBalance)
+          .createQueryBuilder('b')
+          .setLock('pessimistic_write')
+          .where('b.company_id=:companyId AND b.product_id=:productId', {
+            companyId,
+            productId,
+          })
+          .getOneOrFail();
+        let toDeduct = 0n;
+        for (const item of group) {
+          const referenceId = `ORDER_ITEM:${item.orderItemId}`;
+          const reservation = await m.findOneBy(InventoryReservation, {
+            companyId,
+            productId,
+            referenceType: InventoryReferenceType.ORDER,
+            referenceId,
+          });
+          const movement = await m.findOneBy(InventoryMovement, {
+            companyId,
+            productId,
+            referenceType: InventoryReferenceType.ORDER,
+            referenceId,
+            type: InventoryMovementType.SALE_COMPLETED,
+          });
+          if (reservation) {
+            if (units(reservation.quantity) !== units(item.quantity))
+              throw new ConflictException(
+                'Reserva anterior diverge do pedido.',
+              );
+            if (reservation.status === InventoryReservationStatus.CANCELED)
+              throw new ConflictException('Reserva do pedido já cancelada.');
+            if (reservation.status === InventoryReservationStatus.ACTIVE) {
+              if (movement)
+                throw new ConflictException('Reserva ativa já possui baixa.');
+              legacyReferences.add(`${productId}:${referenceId}`);
+              legacyItemIds.add(item.orderItemId);
+            } else if (!movement)
+              throw new ConflictException('Baixa da reserva não encontrada.');
+          } else if (!movement) {
+            toDeduct += units(item.quantity);
+          }
+          if (movement) {
+            if (units(movement.quantity) !== units(item.quantity))
+              throw new ConflictException('Baixa anterior diverge do pedido.');
+            if (
+              await m.existsBy(InventoryMovement, {
+                reversalOfMovementId: movement.id,
+              })
+            )
+              throw new ConflictException(
+                'Venda já estornada; revisão necessária.',
+              );
+          }
+        }
+        if (
+          toDeduct >
+          units(balance.currentQuantity) - units(balance.reservedQuantity)
+        )
+          throw new InsufficientOrderStockError(
+            'Estoque insuficiente nos componentes.',
+          );
+        for (const item of group) {
+          const referenceId = `ORDER_ITEM:${item.orderItemId}`;
+          if (legacyReferences.has(`${productId}:${referenceId}`)) continue;
+          if (
+            await m.existsBy(InventoryMovement, {
+              companyId,
+              productId,
+              referenceType: InventoryReferenceType.ORDER,
+              referenceId,
+              type: InventoryMovementType.SALE_COMPLETED,
+            })
+          )
+            continue;
+          await this.persist(
+            m,
+            balance,
+            null,
+            InventoryMovementType.SALE_COMPLETED,
+            units(item.quantity),
+            units(balance.currentQuantity) - units(item.quantity),
+            units(balance.reservedQuantity),
+            'Baixa automática de pedido pago',
+            null,
+            null,
+            InventoryReferenceType.ORDER,
+            referenceId,
+          );
+        }
+      }
+      if (legacyItemIds.size)
+        await this.settleOrderItems(
+          companyId,
+          [...legacyItemIds],
+          'complete',
+          m,
+        );
+    };
+    return manager ? work(manager) : this.db.transaction(work);
+  }
+
+  async cancelOrderItems(
+    companyId: string,
+    ids: string[],
+    manager?: EntityManager,
+  ) {
+    const work = async (m: EntityManager) => {
+      await this.settleOrderItems(companyId, ids, 'cancel', m);
+      const refs = ids.map((id) => `ORDER_ITEM:${id}`);
+      if (!refs.length) return;
+      const sales = await m
+        .getRepository(InventoryMovement)
+        .createQueryBuilder('movement')
+        .where(
+          'movement.company_id=:companyId AND movement.reference_type=:type AND movement.reference_id IN (:...refs) AND movement.type=:saleType',
+          {
+            companyId,
+            type: InventoryReferenceType.ORDER,
+            refs,
+            saleType: InventoryMovementType.SALE_COMPLETED,
+          },
+        )
+        .orderBy('movement.product_id', 'ASC')
+        .addOrderBy('movement.id', 'ASC')
+        .getMany();
+      for (const sale of sales) {
+        if (
+          await m.existsBy(InventoryMovement, {
+            reversalOfMovementId: sale.id,
+          })
+        )
+          continue;
+        // Legacy reservation sales are reversed by settleOrderItems above.
+        const legacy = await m.existsBy(InventoryReservation, {
+          companyId,
+          productId: sale.productId,
+          referenceType: InventoryReferenceType.ORDER,
+          referenceId: sale.referenceId!,
+        });
+        if (legacy) continue;
+        const balance = await m
+          .getRepository(InventoryBalance)
+          .createQueryBuilder('b')
+          .setLock('pessimistic_write')
+          .where('b.company_id=:companyId AND b.product_id=:productId', {
+            companyId,
+            productId: sale.productId,
+          })
+          .getOneOrFail();
+        await this.persist(
+          m,
+          balance,
+          null,
+          InventoryMovementType.SALE_CANCELED_REVERSAL,
+          units(sale.quantity),
+          units(balance.currentQuantity) + units(sale.quantity),
+          units(balance.reservedQuantity),
+          'Estorno de venda cancelada',
+          null,
+          null,
+          InventoryReferenceType.ORDER,
+          sale.referenceId,
+          sale.id,
+        );
+      }
     };
     return manager ? work(manager) : this.db.transaction(work);
   }

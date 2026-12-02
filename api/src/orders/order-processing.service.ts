@@ -2,7 +2,10 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import { InventoryService } from '../inventory/inventory.service';
+import {
+  InsufficientOrderStockError,
+  InventoryService,
+} from '../inventory/inventory.service';
 import { decimal, units } from '../inventory/quantity';
 import { InventoryReservation } from '../inventory/entities/inventory-reservation.entity';
 import { InventoryReferenceType } from '../inventory/enums/inventory.enums';
@@ -135,6 +138,8 @@ export class OrderProcessingService {
         where: { companyId, orderId },
         order: { id: 'ASC' },
       });
+      if (!items.length)
+        throw new ConflictException('Pedido sem itens para baixa de estoque.');
       await this.bundles.lock(companyId, m);
       if (order.status === OrderStatus.CANCELED) {
         await this.cancelReservations(companyId, items, m);
@@ -146,23 +151,12 @@ export class OrderProcessingService {
       }
       if (order.paymentStatus !== PaymentStatus.PAID) return order;
       const expanded = await this.snapshot(companyId, items, m);
-      await m.query('SAVEPOINT reserve_components');
+      await m.query('SAVEPOINT sell_components');
       try {
-        const reservations = await this.inventory.reserveOrderItems(
-          companyId,
-          expanded,
-          m,
-        );
-        // Legacy display field retains a representative ID; all operations query every reservation by item.
-        for (const item of items) {
-          item.inventoryReservationId =
-            reservations.find((r) => r.referenceId === `ORDER_ITEM:${item.id}`)
-              ?.id ?? item.inventoryReservationId;
-          await m.save(item);
-        }
+        await this.inventory.sellOrderItems(companyId, expanded, m);
       } catch (error) {
-        await m.query('ROLLBACK TO SAVEPOINT reserve_components');
-        if (!(error instanceof ConflictException)) throw error;
+        await m.query('ROLLBACK TO SAVEPOINT sell_components');
+        if (!(error instanceof InsufficientOrderStockError)) throw error;
         order.processingStatus = OrderProcessingStatus.PENDING_STOCK;
         await m.save(order);
         if (
@@ -190,7 +184,7 @@ export class OrderProcessingService {
           );
         return order;
       }
-      await m.query('RELEASE SAVEPOINT reserve_components');
+      await m.query('RELEASE SAVEPOINT sell_components');
       if (order.processingStatus === OrderProcessingStatus.READY_FOR_BILLING)
         return order;
       const previous = order.status;
@@ -236,7 +230,7 @@ export class OrderProcessingService {
           externalEventId: null,
           changedByUserId: null,
           reason:
-            'Componentes reservados; pedido encaminhado para faturamento.',
+            'Estoque baixado automaticamente; pedido encaminhado para faturamento.',
           metadata: { correlationId },
           occurredAt: new Date(),
         }),
@@ -249,17 +243,16 @@ export class OrderProcessingService {
     items: OrderItem[],
     m?: EntityManager,
   ) {
-    return this.inventory.settleOrderItems(
+    return this.inventory.cancelOrderItems(
       companyId,
       items.map((i) => i.id),
-      'cancel',
       m,
     );
   }
   async completeReservations(
     companyId: string,
     orderId: string,
-    userId: string,
+    userId: string | null,
   ) {
     return this.db.transaction(async (m) => {
       const order = await m
@@ -273,6 +266,8 @@ export class OrderProcessingService {
         .getOneOrFail();
       if (order.status === OrderStatus.CANCELED)
         throw new ConflictException('Pedido cancelado.');
+      if (order.paymentStatus !== PaymentStatus.PAID)
+        throw new ConflictException('Pedido sem pagamento confirmado.');
       if (order.processingStatus !== OrderProcessingStatus.READY_FOR_BILLING)
         throw new ConflictException('Reserve o estoque antes da baixa.');
       const items = await m.findBy(OrderItem, { companyId, orderId });
@@ -281,7 +276,7 @@ export class OrderProcessingService {
         items.map((i) => i.id),
         'complete',
         m,
-        userId,
+        userId ?? undefined,
       );
     });
   }

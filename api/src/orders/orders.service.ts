@@ -283,16 +283,12 @@ export class OrdersService {
       history,
     };
   }
-  completeStock(companyId: string, id: string, userId: string) {
-    return this.processing.completeReservations(companyId, id, userId);
-  }
   async cancel(
     companyId: string,
     id: string,
     userId: string,
     d: CancelOrderDto,
   ) {
-    const items = await this.items.findBy({ companyId, orderId: id });
     return this.db.transaction(async (m) => {
       const repo = m.getRepository(Order),
         o = await repo
@@ -302,6 +298,7 @@ export class OrdersService {
           .getOne();
       if (!o) throw new NotFoundException('Pedido não encontrado.');
       this.transitions.assert(o.status, OrderStatus.CANCELED);
+      const items = await m.findBy(OrderItem, { companyId, orderId: id });
       await this.processing.cancelReservations(companyId, items, m);
       const previous = o.status;
       o.status = OrderStatus.CANCELED;
