@@ -45,13 +45,3 @@ export interface Movement {
   product?: Product;
   performedBy?: { name: string } | null;
 }
-export interface Reservation {
-  id: string;
-  productId: string;
-  quantity: string;
-  status: string;
-  referenceType: string;
-  referenceId: string;
-  reason: string | null;
-  createdAt: string;
-}

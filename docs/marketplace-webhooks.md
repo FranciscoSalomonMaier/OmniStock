@@ -31,9 +31,9 @@ A limitação real permanece: terceiros que conheçam aplicação/conta podem ge
 
 | Tópico | Recurso | Processamento |
 |---|---|---|
-| orders_v2 / orders | /orders/{id} | Importador normal e regras de reserva/cancelamento existentes |
-| created_orders | /orders/{id} | Mesmo importador; reserva apenas conforme elegibilidade real |
-| payments | /collections/{id} | Confirma collector/order e reimporta pedido; não baixa definitivamente |
+| orders_v2 / orders | /orders/{id} | Importador normal, baixa automática de pedidos pagos e estorno no cancelamento |
+| created_orders | /orders/{id} | Mesmo importador; baixa apenas conforme elegibilidade real |
+| payments | /collections/{id} | Confirma collector/order e reimporta pedido; a baixa depende do pagamento confirmado no pedido |
 | shipments | /shipments/{id} | Consulta envio e /items, identifica todos os pedidos, atualiza rastreio/status/histórico |
 | items | /items/{id} | Atualiza anúncio externo e compara estoque; produto interno é preservado |
 | stock-location | /user-products/{id}/stock | Confirma user_id, busca anúncios do User Product com paginação e compara o estoque dos vínculos |
@@ -46,7 +46,7 @@ Tópicos desconhecidos são persistidos IGNORED. Outros domínios (mensagens, pe
 
 O estoque do ERP permanece a fonte de verdade. GETs de anúncios atualizam somente marketplace_listings. O handler não chama requestProduct, não escreve inventory_balances e não publica eventos de estoque. Confirmações não causam loops. Mismatch é registrado em marketplace_stock_divergences, sem duplicar divergência aberta equivalente. A classificação compara estoque esperado e último envio bem-sucedido; um envio antigo confirmado com saldo interno mais novo é tratado como STALE_EVENT.
 
-Kits usam BundlesCompositionService.describe. Reservas, baixas explícitas e estornos continuam com snapshots e idempotência do OrderProcessingService/InventoryService. Não há baixa definitiva automática por pagamento aprovado.
+Kits usam BundlesCompositionService.describe. Pedidos pagos e vinculados baixam automaticamente os componentes com snapshot e idempotência do OrderProcessingService/InventoryService. Reservas antigas continuam reconhecidas para conclusão ou cancelamento sem dupla baixa.
 
 Pedidos são obtidos novamente pela API; a comparação de externalUpdatedAt existente é preservada. Adicionamos preserveImportedProgress para respostas incompletas não apagarem progresso de pagamento/envio/fiscal. A importação não recria a linha de envio já existente nem apaga rastreamento. Envios usam timestamp externo e progresso confirmado; eventos antigos não regridem status. Alterações de composição posteriores não reescrevem snapshots.
 
@@ -137,7 +137,7 @@ Testes:
 - PostgreSQL descartável: migrations, concorrência, índices, resolução, intenção durável, recuperação, dead-letter e retry manual.
 - Redis/BullMQ descartável: publicação e consumo reais com handler externo simulado.
 - HTTP Nest: 200, duplicata, aplicação inválida, companyId externo, JSON inválido, payload excessivo, endpoint não suportado e rate limit.
-- A suíte de kits valida snapshots, reserva/baixa/estorno idempotentes separadamente. Nenhuma conta real foi chamada para executar estes testes.
+- A suíte de kits valida snapshots, baixa direta/estorno idempotentes e conversão de reservas antigas. Nenhuma conta real foi chamada para executar estes testes.
 
 ```sh
 # api, somente serviços de TESTE locais

@@ -203,7 +203,11 @@ export class MarketplaceOrderAdminController {
       { requestedByUserId: u.id },
     );
   }
-  @Post('orders/:id/retry-stock-reservation')
+  // Keep the former URL for clients already open during the rollout.
+  @Post([
+    'orders/:id/retry-stock-deduction',
+    'orders/:id/retry-stock-reservation',
+  ])
   @CompanyRoles(CompanyRole.ADMIN, CompanyRole.MANAGER, CompanyRole.STOCKIST)
   async retryStock(
     @CurrentMembership() m: CompanyMember,

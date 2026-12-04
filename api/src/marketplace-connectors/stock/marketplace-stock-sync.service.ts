@@ -64,9 +64,7 @@ export class MarketplaceStockSyncService {
         : null;
       const quantity = description
         ? description.availableKits
-        : Math.floor(
-            Number(balance.currentQuantity) - Number(balance.reservedQuantity),
-          );
+        : Math.floor(Number(balance.currentQuantity));
       return m.save(
         InventoryOutboxEvent,
         m.create(InventoryOutboxEvent, {

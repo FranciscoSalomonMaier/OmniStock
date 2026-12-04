@@ -236,13 +236,13 @@ O armazenamento local de imagens é próprio para desenvolvimento; produção de
 
 ## Estoque central
 
-O estoque usa `InventoryBalance` como estado atual, `InventoryMovement` como livro-razão imutável e `InventoryReservation` para o ciclo de vida das reservas. O disponível é calculado como `currentQuantity - reservedQuantity`; estoque baixo significa `availableQuantity <= minimumStock`. Quantidades usam `numeric(18,3)` e cálculos em milésimos inteiros.
+O estoque usa `InventoryBalance` como estado atual, `InventoryMovement` como livro-razão imutável e `InventoryReservation` para preservar o histórico de reservas antigas. Após a migration de disponibilidade física, o disponível é igual a `currentQuantity`; estoque baixo significa `availableQuantity <= minimumStock`. Quantidades usam `numeric(18,3)` e cálculos em milésimos inteiros.
 
-Toda escrita ocorre em transação e bloqueia o saldo com `SELECT FOR UPDATE`. Entrada aumenta o físico; saída consome apenas o disponível; reserva aumenta somente o reservado; cancelamento libera o reservado; baixa reduz físico e reservado; estorno repõe o físico sem recriar reserva. Movimentações não possuem edição ou exclusão.
+Toda escrita ocorre em transação e bloqueia o saldo com `SELECT FOR UPDATE`. Entrada aumenta o físico; saída consome apenas o disponível; pedidos pagos baixam diretamente o físico; uma reserva antiga concluída reduz físico e reservado juntos; cancelamento ou estorno repõe o físico quando cabível. Movimentações não possuem edição ou exclusão. A criação manual de reservas foi retirada da API e do frontend; as rotas de consulta e encerramento de reservas existentes permanecem para compatibilidade.
 
-Operações mutáveis exigem `Idempotency-Key` UUID único por empresa, persistido com o hash do payload. `expiresAt` está preparado, mas não há expiração automática sem infraestrutura de jobs. Existe um único saldo central por produto, sem depósitos. Referências `ORDER` e `SALE` estão preparadas para integrações futuras, sem implementar pedidos.
+Operações mutáveis exigem `Idempotency-Key` UUID único por empresa, persistido com o hash do payload. Existe um único saldo central por produto, sem depósitos.
 
-Rotas do frontend: `/inventory`, `/inventory/movements`, `/inventory/entries/new`, `/inventory/exits/new`, `/inventory/adjustments/new`, `/inventory/reservations` e `/inventory/products/:id`. Todos veem saldos; `SUPPORT` não vê movimentações; `ADMIN`, `MANAGER` e `STOCKIST` movimentam; somente `ADMIN` e `MANAGER` estornam.
+Rotas do frontend: `/inventory`, `/inventory/movements`, `/inventory/entries/new`, `/inventory/exits/new`, `/inventory/adjustments/new` e `/inventory/products/:id`. Todos veem saldos; `SUPPORT` não vê movimentações; `ADMIN`, `MANAGER` e `STOCKIST` movimentam; somente `ADMIN` e `MANAGER` estornam.
 
 ```powershell
 cd api
@@ -255,7 +255,7 @@ npm.cmd run lint
 npm.cmd run build
 ```
 
-Para testar concorrência, deixe disponível `1.000` e envie simultaneamente duas reservas com referências e chaves diferentes. Uma deve concluir e outra retornar `409`; o reservado deve permanecer `1.000`.
+Para testar concorrência, deixe disponível `1.000` e processe simultaneamente dois pedidos pagos de uma unidade do mesmo produto. Apenas um deve baixar o estoque; o outro deve permanecer pendente por falta de estoque. O saldo reservado deve permanecer zero.
 # Canais de venda (etapa 7)
 
 Dentro de `api`, execute `npm run migration:run` e `npm run seed:sales-channels`. Para armazenar tokens, configure `MARKETPLACE_TOKEN_ENCRYPTION_KEY` com 32 bytes em Base64 e `MARKETPLACE_TOKEN_ENCRYPTION_KEY_VERSION=v1`. Gere uma chave com `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` e nunca a versione.
@@ -305,7 +305,7 @@ Filas BullMQ:
 - `marketplace-order-reconciliation`: varre contas conectadas com paginação e sobreposição;
 - `marketplace-order-dead-letter`: retém jobs que esgotaram as tentativas.
 
-O status operacional é separado do comercial: `RECEIVED`, `IMPORTING`, `PENDING_PRODUCT_LINK`, `PENDING_STOCK`, `READY_FOR_BILLING` e `PROCESSING_ERROR`. Produtos são resolvidos somente por vínculos existentes. Pedidos pagos e totalmente vinculados reservam os itens pelo `InventoryService`, com referência determinística e ajuste idempotente. Cancelamentos liberam apenas reservas ativas. Ao concluir, uma entrada idempotente é gravada em `order_billing_outbox`; um futuro consumidor deverá publicá-la ao módulo fiscal.
+O status operacional é separado do comercial: `RECEIVED`, `IMPORTING`, `PENDING_PRODUCT_LINK`, `PENDING_STOCK`, `READY_FOR_BILLING` e `PROCESSING_ERROR`. Produtos são resolvidos somente por vínculos existentes. Pedidos pagos e totalmente vinculados baixam diretamente o estoque pelo `InventoryService`, com referência determinística e idempotência. Cancelamentos estornam a baixa, ou liberam uma reserva antiga ainda ativa. Ao concluir, uma entrada idempotente é gravada em `order_billing_outbox`; um futuro consumidor deverá publicá-la ao módulo fiscal.
 
 Rotas administrativas, sempre com JWT e `X-Company-Id`:
 
@@ -313,7 +313,9 @@ Rotas administrativas, sempre com JWT e `X-Company-Id`:
 - `POST /api/marketplace-webhook-events/:id/retry`;
 - `POST /api/marketplace-accounts/:id/sync-orders`;
 - `POST /api/orders/:id/reprocess`;
-- `POST /api/orders/:id/retry-stock-reservation`.
+- `POST /api/orders/:id/retry-stock-deduction`.
+
+O endereço anterior `retry-stock-reservation` permanece como alias temporário para clientes já abertos durante a publicação; ambos enfileiram o reprocessamento do mesmo pedido.
 
 ```env
 ORDER_SYNC_ENABLED=true
@@ -353,15 +355,15 @@ Todos os perfis podem consultar. Cancelamento exige `ADMIN`, `MANAGER` ou `BILLI
 
 Execute `npm run migration:run` na API após atualizar. Para validar: `npm test`, `npm run lint` e `npm run build` na API; `npm run lint` e `npm run build` no frontend.
 
-Limitações desta etapa: não há criação manual de pedidos, emissão de NF-e nem cálculo tributário; o conector atual recebe dados limitados de cliente, endereço, pagamento, comissão e envio do endpoint de pedidos do Mercado Livre. Importar ou cancelar pedidos não cria reservas, baixas ou estornos. A próxima etapa deverá integrar o ciclo do pedido exclusivamente pelo `InventoryService`, com idempotência transacional.
+Não há criação manual de pedidos nem emissão de NF-e. O conector recebe dados limitados de cliente, endereço, pagamento, comissão e envio do endpoint de pedidos do Mercado Livre. No fluxo atual, pedidos pagos com itens vinculados baixam o estoque automaticamente pelo `InventoryService`; cancelamentos fazem o estorno idempotente.
 
 ## Etapa 14 — webhooks confiáveis
 
 A recepção do Mercado Livre agora persiste uma intenção durável no PostgreSQL antes de responder HTTP 200. O publicador recuperável envia IDs para `marketplace-webhook-processing`; pedidos reutilizam o importador existente. Há handlers para pedidos, pagamentos, envios, anúncios e `stock-location`, com prevenção de regressão e de loops de estoque, cooldown por conta, retry e dead-letter persistidos.
 
-Administração: `/integrations/webhooks` no frontend e `/api/marketplace-webhooks` na API, com JWT e empresa ativa. A migration `1800000000200-EvolveMarketplaceWebhooks` precisa ser aplicada no ambiente de desenvolvimento antes de ativar esta versão. Não há emissão fiscal nem baixa definitiva automática por pagamento.
+Administração: `/integrations/webhooks` no frontend e `/api/marketplace-webhooks` na API, com JWT e empresa ativa. A migration `1800000000200-EvolveMarketplaceWebhooks` precisa ser aplicada no ambiente de desenvolvimento antes de ativar esta versão. Não há emissão fiscal; a baixa de pedidos pagos é automática quando os itens estão vinculados e há estoque.
 
-Consulte [a documentação da etapa 14](docs/marketplace-webhooks.md) para configuração, endpoints, segurança, testes e limitações. Algumas descrições das etapas anteriores neste README são históricas; as regras atuais de kits, reservas e baixas estão em `IMPLEMENTACAO_KITS_RESULTADO.md` e no código.
+Consulte [a documentação da etapa 14](docs/marketplace-webhooks.md) para configuração, endpoints, segurança, testes e limitações. Algumas descrições das etapas anteriores neste README são históricas; as regras atuais de baixa automática e compatibilidade com reservas antigas estão em [docs/automatic-order-stock-deduction.md](docs/automatic-order-stock-deduction.md) e no código.
 
 ### Módulo fiscal (etapa 15)
 

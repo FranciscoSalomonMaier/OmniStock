@@ -56,7 +56,6 @@ export interface OrderDetails extends OrderListItem {
       quantityConsumed: string;
     }>;
     inventoryReservationId: string | null;
-    reserved: boolean;
     inventory: {
       quantity: string;
       reservedQuantity: string;

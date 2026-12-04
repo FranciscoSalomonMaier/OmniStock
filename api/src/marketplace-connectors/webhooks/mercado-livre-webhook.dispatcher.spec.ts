@@ -92,11 +92,11 @@ describe('MercadoLivreWebhookDispatcher', () => {
         return {
           findOneBy: jest.fn().mockResolvedValue({
             currentQuantity: '10',
-            reservedQuantity: '2',
+            reservedQuantity: '0',
           }),
         };
       if (entity === MarketplaceStockSync)
-        return { findOne: jest.fn().mockResolvedValue({ sentQuantity: 8 }) };
+        return { findOne: jest.fn().mockResolvedValue({ sentQuantity: 10 }) };
       if (entity === MarketplaceStockDivergence) return divergence;
       throw Error('Unexpected repository');
     });
@@ -104,7 +104,7 @@ describe('MercadoLivreWebhookDispatcher', () => {
     productMapper = {
       mapProducts: jest
         .fn()
-        .mockReturnValue([{ externalId: 'MLB123', availableQuantity: 8 }]),
+        .mockReturnValue([{ externalId: 'MLB123', availableQuantity: 10 }]),
     };
     dispatcher = new MercadoLivreWebhookDispatcher(
       db as never,
@@ -202,7 +202,7 @@ describe('MercadoLivreWebhookDispatcher', () => {
     );
     expect(result.classification).toBe('EXTERNAL_CHANGE');
     expect(divergence.save).toHaveBeenCalledWith(
-      expect.objectContaining({ expectedQuantity: 8, externalQuantity: 4 }),
+      expect.objectContaining({ expectedQuantity: 10, externalQuantity: 4 }),
     );
   });
   it('does not create another equivalent open divergence', async () => {

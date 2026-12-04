@@ -21,7 +21,6 @@ import { InventoryPage } from "../pages/inventory/InventoryPage";
 import { InventoryOperationPage } from "../pages/inventory/InventoryOperationPage";
 import { InventoryProductPage } from "../pages/inventory/InventoryProductPage";
 import { MovementsPage } from "../pages/inventory/MovementsPage";
-import { ReservationsPage } from "../pages/inventory/ReservationsPage";
 import { StockSyncPage } from "../pages/inventory/StockSyncPage";
 import { CategoriesPage } from "../pages/products/CategoriesPage";
 import { ProductDetailsPage } from "../pages/products/ProductDetailsPage";
@@ -89,14 +88,6 @@ export function AppRoutes() {
             <Route
               path="/inventory/adjustments/new"
               element={<InventoryOperationPage kind="adjustments" />}
-            />
-            <Route
-              path="/inventory/reservations"
-              element={<ReservationsPage />}
-            />
-            <Route
-              path="/inventory/reservations/new"
-              element={<InventoryOperationPage kind="reservations" />}
             />
             <Route
               path="/inventory/products/:id"

@@ -271,7 +271,6 @@ export class OrdersService {
           inventory: item.productId
             ? await this.inventory.getBalance(companyId, item.productId)
             : null,
-          reserved: Boolean(item.inventoryReservationId),
         })),
       ),
       payments,

@@ -3,7 +3,6 @@ import type {
   InventoryBalance,
   Movement,
   Page,
-  Reservation,
   StockSync,
   StockDivergence,
 } from "../types/inventory";
@@ -11,7 +10,6 @@ const key = () => crypto.randomUUID();
 export interface InventorySummary {
   totalProducts: string;
   belowMinimum: string;
-  withReservation: string;
   withoutStock: string;
 }
 export const inventoryService = {
@@ -23,10 +21,8 @@ export const inventoryService = {
   movements: (q = new URLSearchParams()) =>
     apiRequest<Page<Movement>>(`/inventory/movements?${q}`),
   movement: (id: string) => apiRequest<Movement>(`/inventory/movements/${id}`),
-  reservations: (q = new URLSearchParams()) =>
-    apiRequest<Page<Reservation>>(`/inventory/reservations?${q}`),
   operation: (
-    kind: "entries" | "exits" | "adjustments" | "reservations",
+    kind: "entries" | "exits" | "adjustments",
     body: unknown,
     idempotencyKey = key(),
   ) =>
@@ -34,11 +30,6 @@ export const inventoryService = {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(body),
-    }),
-  reservationAction: (id: string, action: "cancel" | "complete") =>
-    apiRequest(`/inventory/reservations/${id}/${action}`, {
-      method: "POST",
-      headers: { "Idempotency-Key": key() },
     }),
   reverse: (id: string) =>
     apiRequest(`/inventory/movements/${id}/reverse`, {

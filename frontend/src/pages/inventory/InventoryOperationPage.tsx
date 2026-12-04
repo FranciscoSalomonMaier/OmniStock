@@ -10,7 +10,7 @@ import "./inventory.css";
 export function InventoryOperationPage({
   kind,
 }: {
-  kind: "entries" | "exits" | "adjustments" | "reservations";
+  kind: "entries" | "exits" | "adjustments";
 }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [balance, setBalance] = useState<InventoryBalance | null>(null);
@@ -20,8 +20,6 @@ export function InventoryOperationPage({
     countedQuantity: "",
     reason: "",
     notes: "",
-    referenceType: "MANUAL",
-    referenceId: "",
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -54,7 +52,7 @@ export function InventoryOperationPage({
   function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
-    if (kind === "entries" || kind === "reservations") void save();
+    if (kind === "entries") void save();
     else setConfirming(true);
   }
   async function save() {
@@ -68,16 +66,7 @@ export function InventoryOperationPage({
             reason: form.reason,
             notes: form.notes,
           }
-        : kind === "reservations"
-          ? {
-              productId: form.productId,
-              quantity: form.quantity,
-              reason: form.reason,
-              notes: form.notes,
-              referenceType: form.referenceType,
-              referenceId: form.referenceId,
-            }
-          : {
+        : {
               productId: form.productId,
               quantity: form.quantity,
               reason: form.reason,
@@ -97,9 +86,7 @@ export function InventoryOperationPage({
       ? "Nova entrada"
       : kind === "exits"
         ? "Nova saída"
-        : kind === "adjustments"
-          ? "Ajustar estoque"
-          : "Nova reserva";
+        : "Ajustar estoque";
   return (
     <main className="page">
       <h1>{title}</h1>
@@ -124,10 +111,6 @@ export function InventoryOperationPage({
             <div>
               <dt>Saldo atual</dt>
               <dd>{balance.currentQuantity}</dd>
-            </div>
-            <div>
-              <dt>Reservado</dt>
-              <dd>{balance.reservedQuantity}</dd>
             </div>
             <div>
               <dt>Disponível</dt>
@@ -156,18 +139,6 @@ export function InventoryOperationPage({
             Diferença estimada:{" "}
             {(Number(value) - Number(balance.currentQuantity)).toFixed(3)}
           </p>
-        )}
-        {kind === "reservations" && (
-          <label>
-            Referência
-            <input
-              required
-              value={form.referenceId}
-              onChange={(e) =>
-                setForm({ ...form, referenceId: e.target.value })
-              }
-            />
-          </label>
         )}
         <label>
           Motivo

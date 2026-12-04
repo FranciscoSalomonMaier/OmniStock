@@ -18,7 +18,6 @@ import {
   ListInventoryDto,
   ListMovementsDto,
   ListReservationsDto,
-  ReservationDto,
   StockOperationDto,
 } from './dto/inventory.dto';
 import { InventoryBalance } from './entities/inventory-balance.entity';
@@ -98,23 +97,20 @@ export class InventoryService {
       qb.andWhere(
         'available_product_stock(b.company_id,b.product_id)<=p.minimum_stock',
       );
-    if (q.withReservation === 'true') qb.andWhere('b.reserved_quantity>0');
     if (q.stockSituation === 'OUT')
       qb.andWhere('available_product_stock(b.company_id,b.product_id)=0');
     if (q.stockSituation === 'LOW')
       qb.andWhere(
         'available_product_stock(b.company_id,b.product_id)>0 AND available_product_stock(b.company_id,b.product_id)<=p.minimum_stock',
       );
-    if (q.stockSituation === 'RESERVED') qb.andWhere('b.reserved_quantity>0');
     if (q.stockSituation === 'NORMAL')
       qb.andWhere(
-        'available_product_stock(b.company_id,b.product_id)>p.minimum_stock AND b.reserved_quantity=0',
+        'available_product_stock(b.company_id,b.product_id)>p.minimum_stock',
       );
     const sort: Record<string, string> = {
       sku: 'p.sku',
       name: 'p.name',
       currentQuantity: 'b.current_quantity',
-      reservedQuantity: 'b.reserved_quantity',
       availableQuantity: 'available_product_stock(b.company_id,b.product_id)',
       minimumStock: 'p.minimum_stock',
       updatedAt: 'b.updated_at',
@@ -160,7 +156,7 @@ export class InventoryService {
             availableQuantity: String(
               composition.isBundle
                 ? composition.availableKits.toFixed(3)
-                : decimal(units(b.currentQuantity) - units(b.reservedQuantity)),
+                : decimal(units(b.currentQuantity)),
             ),
             syncStatus:
               syncByProduct.get(b.productId)?.syncStatus ?? 'NOT_SYNCED',
@@ -192,10 +188,6 @@ export class InventoryService {
         'belowMinimum',
       )
       .addSelect(
-        'COUNT(*) FILTER (WHERE b.reserved_quantity>0)',
-        'withReservation',
-      )
-      .addSelect(
         'COUNT(*) FILTER (WHERE available_product_stock(b.company_id,b.product_id)=0)',
         'withoutStock',
       )
@@ -203,14 +195,12 @@ export class InventoryService {
       .getRawOne<{
         totalProducts: string;
         belowMinimum: string;
-        withReservation: string;
         withoutStock: string;
       }>();
     return (
       rows ?? {
         totalProducts: '0',
         belowMinimum: '0',
-        withReservation: '0',
         withoutStock: '0',
       }
     );
@@ -251,219 +241,6 @@ export class InventoryService {
         null,
       );
     });
-  }
-  async createReservation(c: string, u: string, d: ReservationDto, k: string) {
-    return this.transaction(c, u, d.productId, k, d, async (m, b) => {
-      const qty = units(d.quantity),
-        current = units(b.currentQuantity),
-        reserved = units(b.reservedQuantity);
-      if (qty <= 0n || qty > current - reserved)
-        throw new ConflictException(
-          'A quantidade reservada é maior que o saldo disponível.',
-        );
-      const existing = await m.findOneBy(InventoryReservation, {
-        companyId: c,
-        productId: d.productId,
-        referenceType: d.referenceType,
-        referenceId: d.referenceId,
-      });
-      if (existing) throw new ConflictException('Esta reserva já existe.');
-      const movement = await this.persist(
-        m,
-        b,
-        u,
-        InventoryMovementType.RESERVATION,
-        qty,
-        current,
-        reserved + qty,
-        d.reason,
-        d.notes,
-        k,
-        d.referenceType,
-        d.referenceId,
-      );
-      const reservation = await m.save(
-        InventoryReservation,
-        m.create(InventoryReservation, {
-          companyId: c,
-          productId: d.productId,
-          inventoryBalanceId: b.id,
-          quantity: decimal(qty),
-          status: InventoryReservationStatus.ACTIVE,
-          referenceType: d.referenceType,
-          referenceId: d.referenceId,
-          reason: d.reason,
-          expiresAt: d.expiresAt ?? null,
-          createdByUserId: u,
-          completedAt: null,
-          canceledAt: null,
-        }),
-      );
-      return { movement, reservation };
-    });
-  }
-  async reserveOrderItems(
-    companyId: string,
-    items: Array<{ orderItemId: string; productId: string; quantity: string }>,
-    manager?: EntityManager,
-  ) {
-    const work = async (m: EntityManager) => {
-      await this.bundles.lock(companyId, m);
-      const results: InventoryReservation[] = [];
-      const grouped = new Map<string, typeof items>();
-      for (const item of items) {
-        if (units(item.quantity) <= 0n)
-          throw new BadRequestException('Quantidade positiva obrigatória.');
-        const group = grouped.get(item.productId) ?? [];
-        group.push(item);
-        grouped.set(item.productId, group);
-      }
-      for (const [productId, group] of [...grouped].sort(([a], [b]) =>
-        a.localeCompare(b),
-      )) {
-        await this.product(m, companyId, productId);
-        if (
-          await this.bundles.getActiveBundleForProduct(productId, companyId, m)
-        )
-          throw new ConflictException(
-            'Snapshot precisa conter produtos físicos.',
-          );
-        await m
-          .createQueryBuilder()
-          .insert()
-          .into(InventoryBalance)
-          .values({
-            companyId,
-            productId,
-            currentQuantity: '0',
-            reservedQuantity: '0',
-          })
-          .orIgnore()
-          .execute();
-        const balance = await m
-          .getRepository(InventoryBalance)
-          .createQueryBuilder('b')
-          .setLock('pessimistic_write')
-          .where('b.company_id=:companyId AND b.product_id=:productId', {
-            companyId,
-            productId,
-          })
-          .getOneOrFail();
-        let delta = 0n;
-        for (const item of group) {
-          const old = await m.findOneBy(InventoryReservation, {
-            companyId,
-            productId,
-            referenceType: InventoryReferenceType.ORDER,
-            referenceId: `ORDER_ITEM:${item.orderItemId}`,
-          });
-          if (old && old.status !== InventoryReservationStatus.ACTIVE) continue;
-          delta += units(item.quantity) - (old ? units(old.quantity) : 0n);
-        }
-        if (
-          delta >
-          units(balance.currentQuantity) - units(balance.reservedQuantity)
-        )
-          throw new ConflictException(
-            'Estoque insuficiente nos componentes consolidados.',
-          );
-      }
-
-      for (const item of [...items].sort((a, b) =>
-        a.productId.localeCompare(b.productId),
-      )) {
-        await this.product(m, companyId, item.productId);
-        await m
-          .createQueryBuilder()
-          .insert()
-          .into(InventoryBalance)
-          .values({
-            companyId,
-            productId: item.productId,
-            currentQuantity: '0',
-            reservedQuantity: '0',
-          })
-          .orIgnore()
-          .execute();
-        const balance = await m
-          .getRepository(InventoryBalance)
-          .createQueryBuilder('balance')
-          .setLock('pessimistic_write')
-          .where(
-            'balance.company_id=:companyId AND balance.product_id=:productId',
-            {
-              companyId,
-              productId: item.productId,
-            },
-          )
-          .getOneOrFail();
-        const referenceId = `ORDER_ITEM:${item.orderItemId}`;
-        let reservation = await m.findOneBy(InventoryReservation, {
-          companyId,
-          productId: item.productId,
-          referenceType: InventoryReferenceType.ORDER,
-          referenceId,
-        });
-        if (
-          reservation &&
-          reservation.status !== InventoryReservationStatus.ACTIVE
-        ) {
-          results.push(reservation);
-          continue;
-        }
-        const wanted = units(item.quantity),
-          old =
-            reservation?.status === InventoryReservationStatus.ACTIVE
-              ? units(reservation.quantity)
-              : 0n,
-          delta = wanted - old,
-          current = units(balance.currentQuantity),
-          reserved = units(balance.reservedQuantity);
-        if (delta > 0n && delta > current - reserved)
-          throw new ConflictException(
-            `Estoque insuficiente para o item ${item.orderItemId}.`,
-          );
-        if (delta !== 0n)
-          await this.persist(
-            m,
-            balance,
-            null,
-            delta > 0n
-              ? InventoryMovementType.RESERVATION
-              : InventoryMovementType.RESERVATION_CANCELED,
-            delta > 0n ? delta : -delta,
-            current,
-            reserved + delta,
-            delta > 0n
-              ? 'Reserva automática de pedido'
-              : 'Ajuste de reserva do pedido',
-            null,
-            null,
-            InventoryReferenceType.ORDER,
-            referenceId,
-          );
-        if (!reservation)
-          reservation = m.create(InventoryReservation, {
-            companyId,
-            productId: item.productId,
-            inventoryBalanceId: balance.id,
-            referenceType: InventoryReferenceType.ORDER,
-            referenceId,
-            reason: 'Reserva automática de pedido',
-            expiresAt: null,
-            createdByUserId: null,
-            completedAt: null,
-            canceledAt: null,
-          });
-        reservation.quantity = decimal(wanted);
-        reservation.status = InventoryReservationStatus.ACTIVE;
-        reservation.canceledAt = null;
-        reservation = await m.save(reservation);
-        results.push(reservation);
-      }
-      return results;
-    };
-    return manager ? work(manager) : this.db.transaction(work);
   }
   async sellOrderItems(
     companyId: string,
@@ -561,10 +338,7 @@ export class InventoryService {
               );
           }
         }
-        if (
-          toDeduct >
-          units(balance.currentQuantity) - units(balance.reservedQuantity)
-        )
+        if (toDeduct > units(balance.currentQuantity))
           throw new InsufficientOrderStockError(
             'Estoque insuficiente nos componentes.',
           );
@@ -992,7 +766,7 @@ export class InventoryService {
         reserved = units(b.reservedQuantity);
       if (qty <= 0n)
         throw new BadRequestException('Quantidade deve ser maior que zero');
-      if (sign < 0 && qty > current - reserved)
+      if (sign < 0 && qty > current)
         throw new ConflictException('Estoque disponível insuficiente.');
       return this.persist(
         m,
@@ -1200,8 +974,8 @@ export class InventoryService {
         currentQuantityAfter: decimal(current),
         reservedQuantityBefore: decimal(rb),
         reservedQuantityAfter: decimal(reserved),
-        availableQuantityBefore: decimal(cb - rb),
-        availableQuantityAfter: decimal(current - reserved),
+        availableQuantityBefore: decimal(cb),
+        availableQuantityAfter: decimal(current),
         reason,
         notes: notes ?? null,
         referenceType,
@@ -1213,7 +987,7 @@ export class InventoryService {
         occurredAt: new Date(),
       }),
     );
-    if (cb - rb !== current - reserved) {
+    if (cb !== current) {
       const source =
         referenceType === InventoryReferenceType.ORDER
           ? type === InventoryMovementType.RESERVATION_CANCELED
@@ -1236,8 +1010,8 @@ export class InventoryService {
             currentOnHand: Number(decimal(current)),
             previousReserved: Number(decimal(rb)),
             currentReserved: Number(decimal(reserved)),
-            previousAvailable: Number(decimal(cb - rb)),
-            currentAvailable: Number(decimal(current - reserved)),
+            previousAvailable: Number(decimal(cb)),
+            currentAvailable: Number(decimal(current)),
             inventoryVersion: b.version,
             movementId: movement.id,
             movementType: type,
@@ -1273,7 +1047,7 @@ export class InventoryService {
     );
   }
   private view(b: InventoryBalance, p: Product) {
-    const a = units(b.currentQuantity) - units(b.reservedQuantity);
+    const a = units(b.currentQuantity);
     return {
       product: {
         id: p.id,

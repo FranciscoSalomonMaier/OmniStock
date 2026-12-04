@@ -52,7 +52,7 @@ describe('MarketplaceStockSyncService', () => {
     expect(event.payload).toMatchObject({
       companyId: 'company-1',
       productId: 'product-1',
-      currentAvailable: 34,
+      currentAvailable: 35,
       inventoryVersion: 7,
       source: 'MANUAL',
     });
@@ -69,6 +69,6 @@ describe('MarketplaceStockSyncService', () => {
       { currentQuantity: '8.000', reservedQuantity: '3.000', version: 9 },
     );
     await service.requestProduct('company-1', 'product-1', 'user-1');
-    expect((saved[0] as InventoryOutboxEvent).payload.currentAvailable).toBe(5);
+    expect((saved[0] as InventoryOutboxEvent).payload.currentAvailable).toBe(8);
   });
 });

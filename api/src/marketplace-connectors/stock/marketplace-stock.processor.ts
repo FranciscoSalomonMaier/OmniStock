@@ -291,9 +291,7 @@ export class MarketplaceStockProcessor extends WorkerHost {
         : null;
       const current = description
         ? description.availableKits
-        : Math.floor(
-            Number(balance.currentQuantity) - Number(balance.reservedQuantity),
-          );
+        : Math.floor(Number(balance.currentQuantity));
       if (balance.version > d.inventoryVersion) {
         record.status = StockSyncStatus.SUPERSEDED;
         record.lastErrorCode = 'NEWER_INVENTORY_VERSION';

@@ -93,8 +93,8 @@ export function MovementsPage() {
         <div>
           <h1>Movimentações</h1>
           <p>
-            Consulte o histórico imutável de entradas, saídas, ajustes e
-            reservas.
+            Consulte o histórico imutável das alterações de estoque, incluindo
+            baixas por venda e movimentos antigos de reserva.
           </p>
         </div>
       </div>
@@ -214,12 +214,6 @@ export function MovementsPage() {
                 <th scope="col" className="numeric">
                   Saldo posterior
                 </th>
-                <th scope="col" className="numeric optional-column">
-                  Reservado anterior
-                </th>
-                <th scope="col" className="numeric optional-column">
-                  Reservado posterior
-                </th>
                 <th scope="col">Usuário</th>
                 <th scope="col">Motivo</th>
                 <th scope="col">Referência</th>
@@ -242,12 +236,6 @@ export function MovementsPage() {
                   </td>
                   <td className="numeric">{format(x.currentQuantityBefore)}</td>
                   <td className="numeric">{format(x.currentQuantityAfter)}</td>
-                  <td className="numeric optional-column">
-                    {format(x.reservedQuantityBefore)}
-                  </td>
-                  <td className="numeric optional-column">
-                    {format(x.reservedQuantityAfter)}
-                  </td>
                   <td>{x.performedBy?.name ?? "Sistema"}</td>
                   <td>{x.reason}</td>
                   <td>
@@ -312,13 +300,16 @@ export function MovementsPage() {
                   {detail.currentQuantityBefore} → {detail.currentQuantityAfter}
                 </dd>
               </div>
-              <div>
-                <dt>Reservado</dt>
-                <dd>
-                  {detail.reservedQuantityBefore} →{" "}
-                  {detail.reservedQuantityAfter}
-                </dd>
-              </div>
+              {(Number(detail.reservedQuantityBefore) !== 0 ||
+                Number(detail.reservedQuantityAfter) !== 0) && (
+                <div>
+                  <dt>Reservado</dt>
+                  <dd>
+                    {detail.reservedQuantityBefore} →{" "}
+                    {detail.reservedQuantityAfter}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Usuário</dt>
                 <dd>{detail.performedBy?.name ?? "Sistema"}</dd>

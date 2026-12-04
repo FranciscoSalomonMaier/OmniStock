@@ -14,14 +14,12 @@ import './inventory.css';
 const initialSummary: InventorySummary = {
   totalProducts: "0",
   belowMinimum: "0",
-  withReservation: "0",
   withoutStock: "0",
 };
 function situation(x: InventoryBalance) {
   if (x.product.status !== "ACTIVE") return ["Produto inativo", "inactive"];
   if (Number(x.availableQuantity) === 0) return ["Sem estoque", "out"];
   if (x.isBelowMinimumStock) return ["Estoque baixo", "low"];
-  if (Number(x.reservedQuantity) > 0) return ["Com reserva", "reserved"];
   return ["Normal", "normal"];
 }
 export function InventoryPage() {
@@ -112,8 +110,8 @@ export function InventoryPage() {
         <div>
           <h1>Estoque</h1>
           <p>
-            Acompanhe saldos, reservas, disponibilidade e movimentações da
-            empresa selecionada.
+            Acompanhe saldos, disponibilidade e movimentações da empresa
+            selecionada.
           </p>
         </div>
         <div className="header-actions">
@@ -148,12 +146,6 @@ export function InventoryPage() {
             label: "Sem estoque disponível",
             value: visibleSummary.withoutStock,
             help: "Disponível igual a zero",
-          },
-          {
-            icon: "◇",
-            label: "Com quantidade reservada",
-            value: visibleSummary.withReservation,
-            help: "Possuem reservas",
           },
         ].map((card) => (
           <article className="summary-card" key={card.label}>
@@ -211,7 +203,6 @@ export function InventoryPage() {
             <option value="NORMAL">Normal</option>
             <option value="LOW">Estoque baixo</option>
             <option value="OUT">Sem estoque</option>
-            <option value="RESERVED">Com reserva</option>
           </select>
         </label>
         <label>
@@ -275,9 +266,6 @@ export function InventoryPage() {
                   Saldo atual
                 </th>
                 <th scope="col" className="numeric">
-                  Reservado
-                </th>
-                <th scope="col" className="numeric">
                   Disponível
                 </th>
                 <th scope="col" className="numeric">
@@ -302,7 +290,6 @@ export function InventoryPage() {
                     <td>{x.product.category?.name ?? "Sem categoria"}</td>
                     <td>{x.product.unitOfMeasure}</td>
                     <td className="numeric">{x.currentQuantity}</td>
-                    <td className="numeric">{x.reservedQuantity}</td>
                     <td className="numeric">
                       <strong>{x.availableQuantity}</strong>
                     </td>
@@ -339,11 +326,6 @@ export function InventoryPage() {
                               to={`/inventory/adjustments/new?productId=${x.product.id}`}
                             >
                               Ajustar
-                            </Link>
-                            <Link
-                              to={`/inventory/reservations/new?productId=${x.product.id}`}
-                            >
-                              Criar reserva
                             </Link>
                           </>
                         )}

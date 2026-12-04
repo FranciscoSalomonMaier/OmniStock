@@ -24,7 +24,6 @@ import {
   ListInventoryDto,
   ListMovementsDto,
   ListReservationsDto,
-  ReservationDto,
   StockOperationDto,
 } from './dto/inventory.dto';
 import { InventoryService } from './inventory.service';
@@ -108,16 +107,6 @@ export class InventoryController {
     @Headers('idempotency-key') k: string,
   ) {
     return this.s.reverseSale(m.companyId, u.id, id, k);
-  }
-  @Post('reservations')
-  @CompanyRoles(CompanyRole.ADMIN, CompanyRole.MANAGER, CompanyRole.STOCKIST)
-  reserve(
-    @CurrentMembership() m: CompanyMember,
-    @CurrentUser() u: User,
-    @Body() d: ReservationDto,
-    @Headers('idempotency-key') k: string,
-  ) {
-    return this.s.createReservation(m.companyId, u.id, d, k);
   }
   @Get('reservations') reservations(
     @CurrentMembership() m: CompanyMember,

@@ -159,9 +159,7 @@ export class BundlesCompositionService {
         companyId,
         productId: c.productId,
       });
-      const available = balance
-        ? units(balance.currentQuantity) - units(balance.reservedQuantity)
-        : 0n;
+      const available = balance ? units(balance.currentQuantity) : 0n;
       const n = (available > 0n ? available : 0n) / units(c.quantity);
       limit = limit === null || n < limit ? n : limit;
     }

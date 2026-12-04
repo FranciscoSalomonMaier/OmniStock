@@ -359,13 +359,7 @@ export class MercadoLivreWebhookDispatcher {
         .findOneBy({ companyId: c.companyId, productId: link.productId });
       const expected = composition.isBundle
         ? composition.availableKits
-        : Math.max(
-            0,
-            Math.floor(
-              Number(b?.currentQuantity ?? 0) -
-                Number(b?.reservedQuantity ?? 0),
-            ),
-          );
+        : Math.max(0, Math.floor(Number(b?.currentQuantity ?? 0)));
       const last = await this.db.getRepository(MarketplaceStockSync).findOne({
         where: {
           companyId: c.companyId,

@@ -37,11 +37,6 @@ export class AdjustmentDto {
   @IsString() @MaxLength(240) reason: string;
   @IsOptional() @IsString() @MaxLength(2000) notes?: string;
 }
-export class ReservationDto extends StockOperationDto {
-  @IsEnum(InventoryReferenceType) referenceType: InventoryReferenceType;
-  @IsString() @MaxLength(160) referenceId: string;
-  @IsOptional() @Type(() => Date) expiresAt?: Date;
-}
 export class ListInventoryDto {
   @Type(() => Number) @IsInt() @Min(1) page = 1;
   @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 20;
@@ -50,15 +45,13 @@ export class ListInventoryDto {
   @IsOptional() @IsUUID() categoryId?: string;
   @IsOptional() @IsIn(['ACTIVE', 'INACTIVE', 'DISCONTINUED']) status?: string;
   @IsOptional() @IsIn(['true', 'false']) belowMinimum?: string;
-  @IsOptional() @IsIn(['true', 'false']) withReservation?: string;
   @IsOptional()
-  @IsIn(['NORMAL', 'LOW', 'OUT', 'RESERVED'])
+  @IsIn(['NORMAL', 'LOW', 'OUT'])
   stockSituation?: string;
   @IsIn([
     'sku',
     'name',
     'currentQuantity',
-    'reservedQuantity',
     'availableQuantity',
     'minimumStock',
     'updatedAt',

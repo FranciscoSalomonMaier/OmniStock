@@ -15,7 +15,7 @@ export const orderService = {
   reprocess: (id: string) =>
     apiRequest(`/orders/${id}/reprocess`, { method: "POST" }),
   retryStock: (id: string) =>
-    apiRequest(`/orders/${id}/retry-stock-reservation`, { method: "POST" }),
+    apiRequest(`/orders/${id}/retry-stock-deduction`, { method: "POST" }),
   resolve: (orderId: string, issueId: string, justification: string) =>
     apiRequest(`/orders/${orderId}/issues/${issueId}/resolve`, {
       method: "POST",

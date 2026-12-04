@@ -147,10 +147,10 @@ describe('bundle composition', () => {
     });
     expect(await s.service.calculateMaxAvaliableKits('kit', 'c')).toBe(2);
   });
-  it('subtracts reserved stock', async () => {
+  it('uses physical component stock for availability', async () => {
     const s = setup();
     s.balances[0].reservedQuantity = '7.000';
-    expect(await s.service.calculateMaxAvaliableKits('kit', 'c')).toBe(3);
+    expect(await s.service.calculateMaxAvaliableKits('kit', 'c')).toBe(4);
   });
   it('rejects circular composition', async () => {
     const s = setup();
