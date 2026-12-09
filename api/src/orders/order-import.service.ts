@@ -192,7 +192,10 @@ export class OrderImportService {
         externalOrderNumber: external.externalNumber,
         marketplacePackId: imported.marketplacePackId,
         status: mapped.order,
-        processingStatus: OrderProcessingStatus.IMPORTING,
+        // Handled orders keep their outcome: automatic updates never retry.
+        processingStatus: order.stockHandled
+          ? order.processingStatus
+          : OrderProcessingStatus.IMPORTING,
         paymentStatus: mapped.payment,
         shippingStatus: mapped.shipping,
         fiscalStatus: mapped.fiscal,

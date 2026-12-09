@@ -16,6 +16,7 @@ export interface OrderListItem {
   shippingStatus: string;
   fiscalStatus: string;
   processingStatus: string;
+  stockHandled?: boolean;
   issuesCount: number;
   purchasedAt: string | null;
   updatedAt: string;

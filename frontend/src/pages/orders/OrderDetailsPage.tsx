@@ -29,7 +29,12 @@ export function OrderDetailsPage() {
     return () => c.abort();
   }, [id, activeCompany?.id]);
   async function reprocess() {
-    if (!window.confirm("Deseja enfileirar o reprocessamento deste pedido?"))
+    if (
+      !window.confirm(
+        "Deseja enfileirar o reprocessamento deste pedido?\n\n" +
+          "Se o pedido ainda não descontou estoque, o reprocessamento tentará descontar agora.",
+      )
+    )
       return;
     setBusy(true);
     try {
@@ -42,7 +47,13 @@ export function OrderDetailsPage() {
     }
   }
   async function retryStock() {
-    if (!window.confirm("Deseja tentar baixar o estoque deste pedido novamente?")) return;
+    if (
+      !window.confirm(
+        "Deseja descontar o estoque deste pedido agora?\n\n" +
+          "Confira antes se o saldo atual já não considera esta venda (por exemplo, se o estoque foi igualado ao marketplace depois dela).",
+      )
+    )
+      return;
     setBusy(true);
     try {
       await orderService.retryStock(id);
@@ -104,7 +115,10 @@ export function OrderDetailsPage() {
               Reprocessar
             </button>
           )}
-          {canReprocess && o.processingStatus === "PENDING_STOCK" && (
+          {canReprocess &&
+            ["PENDING_STOCK", "PENDING_PRODUCT_LINK"].includes(
+              o.processingStatus,
+            ) && (
             <button disabled={busy} onClick={() => void retryStock()}>
               Tentar baixa
             </button>
@@ -125,6 +139,16 @@ export function OrderDetailsPage() {
           <p>Envio: {o.shippingStatus}</p>
           <p>Fiscal: {o.fiscalStatus}</p>
           <p>Processamento: {o.processingStatus}</p>
+          {o.stockHandled &&
+            o.orderStatus !== "CANCELED" &&
+            ["PENDING_STOCK", "PENDING_PRODUCT_LINK"].includes(
+              o.processingStatus,
+            ) && (
+            <p className="muted">
+              Estoque não descontado. A baixa automática já foi tentada e não
+              será repetida sozinha; use "Tentar baixa" se quiser descontar.
+            </p>
+          )}
         </section>
         <section className="order-section">
           <h2>Cliente</h2>

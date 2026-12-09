@@ -119,10 +119,20 @@ export class OrderProcessingService {
     }
     return expanded;
   }
+  /**
+   * Each paid order gets a single automatic stock attempt. Whatever the
+   * outcome (deducted, missing stock or missing product link), the order is
+   * marked `stockHandled` and later automatic processing (webhooks,
+   * reconciliation, delivery updates) never deducts it. Otherwise a sale that
+   * failed for lack of stock would be deducted weeks later, after the balance
+   * was entered or equalized with the marketplace without it.
+   * `manual` means a user explicitly asked for a new attempt.
+   */
   async process(
     companyId: string,
     orderId: string,
     correlationId: string = randomUUID(),
+    options: { manual?: boolean } = {},
   ) {
     return this.db.transaction(async (m) => {
       const order = await m
@@ -145,11 +155,15 @@ export class OrderProcessingService {
         await this.cancelReservations(companyId, items, m);
         return order;
       }
+      if (order.stockHandled && !options.manual) return order;
+      const paid = order.paymentStatus === PaymentStatus.PAID;
       if (items.some((i) => !i.productId)) {
         order.processingStatus = OrderProcessingStatus.PENDING_PRODUCT_LINK;
+        if (paid) order.stockHandled = true;
         return m.save(order);
       }
-      if (order.paymentStatus !== PaymentStatus.PAID) return order;
+      if (!paid) return order;
+      order.stockHandled = true;
       const expanded = await this.snapshot(companyId, items, m);
       await m.query('SAVEPOINT sell_components');
       try {
@@ -175,7 +189,8 @@ export class OrderProcessingService {
               orderItemId: null,
               code: OrderIssueCode.INSUFFICIENT_STOCK,
               severity: OrderIssueSeverity.ERROR,
-              message: 'Estoque insuficiente em um ou mais componentes.',
+              message:
+                'Estoque insuficiente: o pedido não foi descontado e não será tentado de novo automaticamente. Confira o estoque e use "Tentar baixa" se quiser descontar.',
               status: OrderIssueStatus.OPEN,
               resolutionNote: null,
               resolvedAt: null,
@@ -186,7 +201,7 @@ export class OrderProcessingService {
       }
       await m.query('RELEASE SAVEPOINT sell_components');
       if (order.processingStatus === OrderProcessingStatus.READY_FOR_BILLING)
-        return order;
+        return m.save(order);
       const previous = order.status;
       order.processingStatus = OrderProcessingStatus.READY_FOR_BILLING;
       if (order.status === OrderStatus.PAID)

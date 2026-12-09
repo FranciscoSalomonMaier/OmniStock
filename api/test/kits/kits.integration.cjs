@@ -52,6 +52,26 @@ const {BundlesCompositionService}=load('product_bundles/bundles-composition/bund
  await components.update(company,kit,cx.id,{quantity:6});await setBalance(x,'6');const a=await order([[kit,'1']]),b=await order([[kit,'1']]);const outcomes=await Promise.all([processor.process(company,a),processor.process(company,b)]);assert.equal(outcomes.filter(o=>o.processingStatus==='READY_FOR_BILLING').length,1);assert.equal(Number((await bal(x)).currentQuantity),0);assert.equal(Number((await bal(x)).reservedQuantity),0);
  await processor.cancelReservations(company,await items(a));await processor.cancelReservations(company,await items(b));
  console.log('PASS concurrent orders cannot oversell components');
+ {
+  const handled=async id=>(await db.query('SELECT stock_handled FROM orders WHERE id=$1',[id]))[0].stock_handled;
+  await setBalance(x,'2');const noStock=await order([[kit,'1']]);let r=await processor.process(company,noStock);assert.equal(r.processingStatus,'PENDING_STOCK');assert.equal(await handled(noStock),true);
+  await setBalance(x,'25');r=await processor.process(company,noStock);assert.equal(r.processingStatus,'PENDING_STOCK');assert.equal(Number((await bal(x)).currentQuantity),25);
+  r=await processor.process(company,noStock,undefined,{manual:true});assert.equal(r.processingStatus,'READY_FOR_BILLING');assert.equal(Number((await bal(x)).currentQuantity),19);
+  await processor.process(company,noStock,undefined,{manual:true});assert.equal(Number((await bal(x)).currentQuantity),19);
+  await processor.cancelReservations(company,await items(noStock));assert.equal(Number((await bal(x)).currentQuantity),25);
+  console.log('PASS failed stock attempt is never retried automatically; manual retry deducts once');
+  const unpaid=await order([[kit,'1']]);await db.query(`UPDATE orders SET payment_status='PENDING',status='NEW' WHERE id=$1`,[unpaid]);
+  await processor.process(company,unpaid);assert.equal(await handled(unpaid),false);assert.equal(Number((await bal(x)).currentQuantity),25);
+  await db.query(`UPDATE orders SET payment_status='PAID',status='PAID' WHERE id=$1`,[unpaid]);r=await processor.process(company,unpaid);assert.equal(r.processingStatus,'READY_FOR_BILLING');assert.equal(Number((await bal(x)).currentQuantity),19);
+  await processor.cancelReservations(company,await items(unpaid));
+  const unlinked=await create('orders',{company_id:company,internal_number:String(++seq),source:'MANUAL',status:'PAID',processing_status:'RECEIVED',payment_status:'PAID',shipping_status:'PENDING',fiscal_status:'NOT_ISSUED',currency:'BRL',commission_status:'NOT_AVAILABLE',purchased_at:new Date()});
+  const unlinkedItem=await create('order_items',{company_id:company,order_id:unlinked.id,product_id:null,sku_snapshot:'?',name_snapshot:'?',unit_of_measure_snapshot:'UN',quantity:'1',currency:'BRL'});
+  r=await processor.process(company,unlinked.id);assert.equal(r.processingStatus,'PENDING_PRODUCT_LINK');assert.equal(await handled(unlinked.id),true);
+  await db.query('UPDATE order_items SET product_id=$2 WHERE id=$1',[unlinkedItem.id,kit]);await processor.process(company,unlinked.id);assert.equal(Number((await bal(x)).currentQuantity),25);
+  r=await processor.process(company,unlinked.id,undefined,{manual:true});assert.equal(r.processingStatus,'READY_FOR_BILLING');assert.equal(Number((await bal(x)).currentQuantity),19);
+  await processor.cancelReservations(company,await items(unlinked.id));assert.equal(Number((await bal(x)).currentQuantity),25);
+  console.log('PASS unpaid orders keep their attempt; unlinked paid orders are handled and only deduct on manual retry');
+ }
  await setBalance(x,'25');await assert.rejects(setBalance(x,'25','3'));assert.equal(Number((await bal(x)).currentQuantity),25);assert.equal(Number((await bal(x)).reservedQuantity),0);assert.equal(Number((await db.query('SELECT available_product_stock($1,$2) n',[company,x]))[0].n),25);
  console.log('PASS new reservations are rejected and physical stock is available');
  await setBalance(x,'25');const sync=new MarketplaceStockSyncService(db,{}, {},{},comp);const event=await sync.requestProduct(company,kit,user);const outbox=(await db.query('SELECT payload FROM outbox_events WHERE id=$1',[event.eventId]))[0];assert.equal(outbox.payload.currentAvailable,4);
@@ -71,5 +91,6 @@ const {BundlesCompositionService}=load('product_bundles/bundles-composition/bund
  assert.equal(jobs.length,1);await worker.process({name:'SYNC',data:jobs[0],attemptsMade:0,id:'mockjob'});assert.equal(sent.length,1);assert.equal(sent[0].availableQuantity,4);
  console.log('PASS actual marketplace worker publishes 4 kits through mocked connector');
  await db.undoLastMigration();await db.runMigrations();console.log('PASS hardening migration down/up');
+ assert.equal((await db.query('SELECT count(*)::int n FROM orders WHERE NOT stock_handled'))[0].n,0);assert.ok((await db.query('SELECT count(*)::int n FROM orders'))[0].n>0);console.log('PASS stock_handled migration marks every existing order as handled');
  }finally{await db.destroy();await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);await admin.destroy();}
 })().catch(e=>{console.error(e.message);process.exitCode=1;});

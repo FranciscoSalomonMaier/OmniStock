@@ -21,6 +21,20 @@ A migration `1800000001000-UsePhysicalStockForAvailability` exige zero reservas 
 
 A ação "Tentar baixa" usa `POST /api/orders/:id/retry-stock-deduction`. O nome anterior `retry-stock-reservation` permanece somente como alias temporário para clientes com a versão antiga do frontend aberta; não cria reservas.
 
+## Uma única tentativa automática por pedido
+
+Cada pedido pago tem **uma** tentativa automática de baixa. Na primeira vez que é processado pago, o pedido recebe `orders.stock_handled = true`, qualquer que seja o resultado:
+
+- com vínculo e saldo: baixa e segue para `READY_FOR_BILLING`;
+- sem saldo: fica `PENDING_STOCK`, com pendência `INSUFFICIENT_STOCK`, e **não** é descontado;
+- sem vínculo: fica `PENDING_PRODUCT_LINK` e **não** é descontado.
+
+Depois disso, atualizações automáticas (webhook, reconciliação periódica, importação completa, atualização de entrega) não tentam baixar de novo, e a importação preserva o `processing_status` do pedido. Motivo: o estoque costuma ser lançado ou igualado ao marketplace depois da venda, já sem os itens dela. Uma nova tentativa nesse momento descontaria a mesma venda em dobro (caso do pedido 173, em dezembro de 2026).
+
+Uma nova tentativa só acontece por ação de usuário: "Tentar baixa" ou "Reprocessar" (fila com origem `MANUAL`). A baixa continua idempotente por item, e pedidos não pagos não consomem a tentativa. A migration `1800000001100-AddOrderStockHandled` marca **todos** os pedidos existentes como tratados, de modo que pedidos antigos pendentes nunca descontam sozinhos. Diferenças de estoque desses pedidos devem ser ajustadas manualmente.
+
+Limitação conhecida: uma venda antiga que o Omni ainda não importou chega como pedido novo e tem a sua tentativa. Se houver saldo, ela desconta.
+
 ## Validação
 
 O teste `api/test/kits/kits.integration.cjs` usa PostgreSQL descartável e conector falso. Ele cobre venda direta simples e de kit, reprocessamento, concorrência, falta de estoque, cancelamento, outbox e conversão de reserva antiga. Rode também os testes unitários e os builds de API e frontend antes da publicação.

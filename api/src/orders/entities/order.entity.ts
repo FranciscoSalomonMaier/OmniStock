@@ -73,6 +73,8 @@ export class Order {
     enum: OrderProcessingStatus,
   })
   processingStatus: OrderProcessingStatus;
+  /** The single automatic stock attempt already ran for this paid order. */
+  @Column({ name: 'stock_handled', default: false }) stockHandled: boolean;
   @Column({ name: 'payment_status', type: 'enum', enum: PaymentStatus })
   paymentStatus: PaymentStatus;
   @Column({ name: 'shipping_status', type: 'enum', enum: ShippingStatus })

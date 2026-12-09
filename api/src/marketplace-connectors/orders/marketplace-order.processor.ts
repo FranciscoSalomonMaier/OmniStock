@@ -148,10 +148,14 @@ export class MarketplaceOrderProcessor extends WorkerHost {
         external,
         source === 'MANUAL',
       );
+    // Only a user-requested import may retry a handled order's stock.
     await this.processing.process(
       connection.companyId,
       order.id,
       correlationId,
+      {
+        manual: source === 'MANUAL',
+      },
     );
     return order;
   }
