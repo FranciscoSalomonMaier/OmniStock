@@ -441,14 +441,32 @@ export class OrderImportService {
         returnedAt: null,
         externalUpdatedAt: null,
       });
-    await m.getRepository(OrderFiscalData).upsert(
-      {
+    await this.syncFiscalData(m, o, e);
+  }
+  /**
+   * The import only creates the fiscal record and refreshes buyer data it
+   * actually received. Invoice fields, fiscal status and operation settings
+   * belong to the fiscal flow and are never reset here; once an invoice
+   * process has started, buyer data is frozen too.
+   */
+  private async syncFiscalData(m: EntityManager, o: Order, e: ExternalOrder) {
+    const repo = m.getRepository(OrderFiscalData);
+    const buyer = {
+      customerDocument: e.buyer.document?.replace(/\D/g, '') || null,
+      fiscalName: e.buyer.name || null,
+      fiscalEmail: e.buyer.email || null,
+    };
+    const current = await repo.findOneBy({
+      companyId: o.companyId,
+      orderId: o.id,
+    });
+    if (!current) {
+      await repo.insert({
+        ...buyer,
         companyId: o.companyId,
         orderId: o.id,
-        customerDocument: e.buyer.document?.replace(/\D/g, '') ?? null,
+        fiscalName: buyer.fiscalName ?? 'Comprador',
         customerStateRegistration: null,
-        fiscalName: e.buyer.name || 'Comprador',
-        fiscalEmail: e.buyer.email,
         operationNature: null,
         defaultCfop: null,
         fiscalStatus: FiscalStatus.NOT_ISSUED,
@@ -457,9 +475,16 @@ export class OrderImportService {
         invoiceNumber: null,
         invoiceSeries: null,
         issuedAt: null,
-      },
-      ['orderId'],
+      });
+      return;
+    }
+    if (current.fiscalStatus !== FiscalStatus.NOT_ISSUED || current.invoiceId)
+      return;
+    const received = Object.fromEntries(
+      Object.entries(buyer).filter(([, value]) => value !== null),
     );
+    if (Object.keys(received).length)
+      await repo.update({ id: current.id }, received);
   }
   private async replaceIssues(
     m: EntityManager,
