@@ -1,0 +1,9 @@
+[Unit]
+Description=Cópia diária dos backups do Omni (12:00, ou ao voltar se o notebook estava desligado)
+
+[Timer]
+OnCalendar=*-*-* 12:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

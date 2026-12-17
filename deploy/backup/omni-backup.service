@@ -1,0 +1,11 @@
+[Unit]
+Description=Omni backup (PostgreSQL, uploads, configuração) para repositórios restic
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/omni-backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

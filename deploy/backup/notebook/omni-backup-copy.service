@@ -1,0 +1,17 @@
+[Unit]
+Description=Copia os backups do Omni da VPS para este notebook
+OnFailure=omni-backup-copy-falha.service
+StartLimitIntervalSec=12h
+StartLimitBurst=8
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/omni-backup-copy
+# 75 = falha temporária (sem rede, chaveiro bloqueado, VPS ocupada): nova tentativa.
+RestartForceExitStatus=75
+# Tenta de novo sem passar por "failed": o aviso só sai quando as tentativas acabam.
+RestartMode=direct
+RestartSec=15min
+TimeoutStartSec=30min
+UMask=0077
+Nice=10

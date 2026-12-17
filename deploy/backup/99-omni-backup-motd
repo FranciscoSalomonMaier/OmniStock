@@ -1,0 +1,11 @@
+#!/bin/sh
+# Shows the last Omni backup result on SSH login and warns when it is missing or old.
+f=/var/lib/omni-backup/status
+if [ ! -r "$f" ]; then echo "*** BACKUP OMNI: nenhum resultado registrado ***"; exit 0; fi
+read -r when result detail <"$f"
+age=$(( ($(date +%s) - $(date -d "$when" +%s)) / 3600 ))
+case "$result" in
+  OK) [ "$age" -gt 26 ] && echo "*** BACKUP OMNI: último sucesso há ${age}h ***" || echo "Backup Omni: OK há ${age}h";;
+  OK_LOCAL_ONLY) echo "*** BACKUP OMNI: OK há ${age}h, mas SEM CÓPIA EXTERNA ***";;
+  *) echo "*** BACKUP OMNI FALHOU ($when): $detail ***";;
+esac

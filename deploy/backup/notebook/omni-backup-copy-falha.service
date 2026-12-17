@@ -1,0 +1,6 @@
+[Unit]
+Description=Avisa que a cópia dos backups do Omni falhou
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=critical "Backup do Omni: a cópia falhou" "Veja: cat ~/.local/state/omni-backup/status"

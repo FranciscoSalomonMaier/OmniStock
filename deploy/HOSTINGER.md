@@ -91,7 +91,7 @@ Rate limits de login/cadastro/reset foram reforçados; o armazenamento continua 
 
 ## 6. Backups
 
-A automação de backups foi retirada desta entrega por decisão do projeto. Não há serviço, perfil ou credenciais de backup a configurar no Compose atual.
+Backup diário com restic (PostgreSQL, uploads e `.env.production`), retenção, teste de restauração isolado e procedimento de recuperação: veja [backup/README.md](backup/README.md). Ele roda por systemd timer no host, fora do Compose.
 
 ## Verificações e limites da entrega
 
