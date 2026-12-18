@@ -293,6 +293,14 @@ export class OrderImportService {
     return current;
   }
   private async replaceSnapshots(m: EntityManager, o: Order, e: ExternalOrder) {
+    // Once an invoice process exists, the item identity and fiscal snapshots
+    // are what the invoice was issued with; a re-import must not rewrite them
+    // from the current product registry.
+    const fiscal = await m.getRepository(OrderFiscalData).findOneBy({
+      companyId: o.companyId,
+      orderId: o.id,
+    });
+    const frozen = !!fiscal && invoiceStarted(fiscal);
     await m
       .getRepository(OrderIssue)
       .delete({ companyId: o.companyId, orderId: o.id });
@@ -363,6 +371,7 @@ export class OrderImportService {
         externalItemId: x.externalItemId,
         externalVariationId: x.variationId ?? IsNull(),
       });
+      const keep = frozen && existingItem ? existingItem : null;
       await m.getRepository(OrderItem).save({
         id: existingItem?.id,
         companyId: o.companyId,
@@ -375,10 +384,17 @@ export class OrderImportService {
         externalVariationId: x.variationId,
         externalSku: x.externalSku,
         skuSnapshot:
-          product?.sku ?? x.externalSku ?? `EXTERNAL-${x.externalItemId}`,
-        nameSnapshot: product?.name ?? x.title,
-        descriptionSnapshot: product?.description ?? null,
-        unitOfMeasureSnapshot: product?.unitOfMeasure ?? 'UN',
+          keep?.skuSnapshot ??
+          product?.sku ??
+          x.externalSku ??
+          `EXTERNAL-${x.externalItemId}`,
+        nameSnapshot: keep ? keep.nameSnapshot : (product?.name ?? x.title),
+        descriptionSnapshot: keep
+          ? keep.descriptionSnapshot
+          : (product?.description ?? null),
+        unitOfMeasureSnapshot: keep
+          ? keep.unitOfMeasureSnapshot
+          : (product?.unitOfMeasure ?? 'UN'),
         quantity: qty(x.quantity),
         unitPrice: money(x.unitPrice),
         grossAmount: money(x.totalPrice),
@@ -388,12 +404,16 @@ export class OrderImportService {
         netAmount: money(x.totalPrice),
         currency: e.currency,
         status: null,
-        ncmSnapshot: product?.ncm ?? null,
-        cestSnapshot: product?.cest ?? null,
+        ncmSnapshot: keep ? keep.ncmSnapshot : (product?.ncm ?? null),
+        cestSnapshot: keep ? keep.cestSnapshot : (product?.cest ?? null),
         // CFOP belongs to the fiscal operation; preserve existing historical values.
         cfopSnapshot: existingItem?.cfopSnapshot ?? null,
-        merchandiseOriginSnapshot: product?.merchandiseOrigin ?? null,
-        taxUnitSnapshot: product?.unitOfMeasure ?? null,
+        merchandiseOriginSnapshot: keep
+          ? keep.merchandiseOriginSnapshot
+          : (product?.merchandiseOrigin ?? null),
+        taxUnitSnapshot: keep
+          ? keep.taxUnitSnapshot
+          : (product?.unitOfMeasure ?? null),
       });
     }
     if (e.paymentStatus !== 'unknown')
@@ -478,8 +498,7 @@ export class OrderImportService {
       });
       return;
     }
-    if (current.fiscalStatus !== FiscalStatus.NOT_ISSUED || current.invoiceId)
-      return;
+    if (invoiceStarted(current)) return;
     const received = Object.fromEntries(
       Object.entries(buyer).filter(([, value]) => value !== null),
     );
@@ -578,4 +597,10 @@ export class OrderImportService {
         ? DocumentType.CNPJ
         : DocumentType.OTHER;
   }
+}
+/** An invoice process has started: fiscal data now belongs to the fiscal flow. */
+function invoiceStarted(
+  f: Pick<OrderFiscalData, 'fiscalStatus' | 'invoiceId'>,
+) {
+  return f.fiscalStatus !== FiscalStatus.NOT_ISSUED || !!f.invoiceId;
 }

@@ -31,6 +31,7 @@
     "test:kits:integration": "npm run build && node test/kits/kits.integration.cjs",
     "test:webhooks:integration": "node test/webhooks/webhooks.integration.cjs",
     "test:fiscal:integration": "node test/fiscal/fiscal.integration.cjs",
+    "test:orders:fiscal": "npm run build && node test/orders/order-fiscal-data.integration.cjs",
     "test:auth:integration": "node test/auth/sessions.integration.cjs",
     "test:products:integration": "node test/products/barcodes.integration.cjs",
     "test:products:removal": "node test/products/removal.integration.cjs",

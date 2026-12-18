@@ -167,6 +167,39 @@ const load = (file) => require(path.join(root, 'dist', file));
       assert.equal((await db.query('SELECT count(*)::int n FROM order_fiscal_data f JOIN orders o ON o.id=f.order_id WHERE f.company_id<>o.company_id'))[0].n, 0);
     });
 
+    // Item snapshots carry what the invoice was issued with; the fictitious order has no linked
+    // product, so a re-import that rebuilt them from the registry would null NCM/CEST/origin.
+    const itemSnapshots = `SELECT sku_snapshot,name_snapshot,description_snapshot,unit_of_measure_snapshot,ncm_snapshot,cest_snapshot,cfop_snapshot,merchandise_origin_snapshot,tax_unit_snapshot FROM order_items WHERE order_id=$1 ORDER BY external_item_id`;
+    const invoicedSnapshot = { sku_snapshot: 'SKU-NOTA', name_snapshot: 'Nome na nota', description_snapshot: 'Descricao na nota', unit_of_measure_snapshot: 'CX', ncm_snapshot: '12345678', cest_snapshot: '1234567', cfop_snapshot: '5102', merchandise_origin_snapshot: '0', tax_unit_snapshot: 'CX' };
+    const setSnapshot = (orderId) => db.query(
+      `UPDATE order_items SET sku_snapshot=$2,name_snapshot=$3,description_snapshot=$4,unit_of_measure_snapshot=$5,ncm_snapshot=$6,cest_snapshot=$7,cfop_snapshot=$8,merchandise_origin_snapshot=$9,tax_unit_snapshot=$10 WHERE order_id=$1`,
+      [orderId, ...Object.values(invoicedSnapshot)],
+    );
+
+    await check('G. item fiscal snapshots survive re-import and reprocessing after an invoice', async () => {
+      await setSnapshot(orderA.id);
+      await importer.ingestMarketplace(connA1, external('3000000000000002', '2026-12-06T09:00:00Z', { items: [{ externalItemId: 'MLB0000000001', variationId: null, externalSku: 'SKU-NOVO', title: 'Titulo novo', quantity: 2, unitPrice: 6, totalPrice: 12 }], subtotal: 12, totalAmount: 12 }));
+      let items = await db.query(itemSnapshots, [orderA.id]);
+      assert.equal(items.length, 1);
+      assert.deepEqual(items[0], invoicedSnapshot);
+      assert.equal((await db.query('SELECT quantity FROM order_items WHERE order_id=$1', [orderA.id]))[0].quantity.startsWith('2'), true, 'commercial quantity still updated');
+      await importer.ingestMarketplace(connA1, external('3000000000000002', '2026-12-06T09:00:00Z'), true);
+      items = await db.query(itemSnapshots, [orderA.id]);
+      assert.deepEqual(items[0], invoicedSnapshot);
+      await assertInvoiceKept(orderA.id);
+    });
+
+    await check('G. item snapshots still refresh while no invoice exists', async () => {
+      const order = await importer.ingestMarketplace(connA1, external('3000000000000005', '2026-12-01T10:05:00Z'));
+      await setSnapshot(order.id);
+      await importer.ingestMarketplace(connA1, external('3000000000000005', '2026-12-06T10:00:00Z'));
+      const [item] = await db.query(itemSnapshots, [order.id]);
+      assert.equal(item.sku_snapshot, 'SKU-FICT');
+      assert.equal(item.name_snapshot, 'Item ficticio');
+      assert.equal(item.ncm_snapshot, null);
+      assert.equal(item.cfop_snapshot, '5102', 'CFOP is always preserved');
+    });
+
     await check('no stock reservations or movements were created', async () => {
       assert.equal((await db.query('SELECT count(*)::int n FROM inventory_movements'))[0].n, 0);
       assert.equal((await db.query('SELECT count(*)::int n FROM inventory_reservations'))[0].n, 0);
@@ -177,5 +210,5 @@ const load = (file) => require(path.join(root, 'dist', file));
     await admin.destroy();
   }
   if (failures.length) throw Error(`${failures.length} scenario(s) failed: ${failures.join('; ')}`);
-  console.log('PASS: fiscal data survives re-import (A-F)');
+  console.log('PASS: fiscal data survives re-import (A-G)');
 })().catch(error => { console.error(error.message); process.exitCode = 1; });
