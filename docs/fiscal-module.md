@@ -1,4 +1,57 @@
-# Módulo fiscal — etapa 15
+# Módulo fiscal
+
+## Resumo atual (FISCAL 1 a 8, dezembro de 2026)
+
+O Omni usa o **faturador nativo do Mercado Livre**: quem emite, cancela e corrige notas é o marketplace (automaticamente no Full ou pelo painel do vendedor). O Omni **só lê**: consulta a nota de cada pedido, guarda o XML autorizado com segurança e mostra tudo nas telas de pedido e de notas. Não há certificado digital, emissão, cancelamento ou carta de correção no Omni. Shopee, Amazon e Magalu aparecem como "indisponível" até ganharem provedor próprio.
+
+Fluxo:
+
+1. Pedido importado (webhook ou sincronização). Snapshots fiscais dos itens ficam congelados assim que existe nota (FISCAL 2).
+2. A fila `fiscal-sync` consulta `GET /users/{seller}/invoices/orders/{order}`: por ação manual, pelo outbox de faturamento ou pela reconciliação periódica (só em contas com faturador declarado `ENABLED`) (FISCAL 5).
+3. A nota vira um `fiscal_documents` vinculado ao pedido; a situação nunca regride (`AUTHORIZED` só vira `CANCELED`).
+4. Nota autorizada agenda `FETCH_XML`: o XML é validado contra a chave, criptografado e guardado fora de pastas públicas (FISCAL 6).
+5. Telas: seção Fiscal do pedido, Fiscal > Notas fiscais e Fiscal > Marketplaces (FISCAL 7).
+
+Rotas novas (todas com JWT, `X-Company-Id` e permissão fiscal):
+
+| Rota | Permissão | Uso |
+|---|---|---|
+| `GET /fiscal/channels`, `GET /fiscal/channels/:connectionId` | `fiscal.channels.read` | Faturador declarado e capacidades por conta |
+| `PUT /fiscal/channels/:connectionId` | `fiscal.channels.manage` | Declarar faturador (justificativa e `expectedVersion`) |
+| `GET /fiscal/marketplace-products` | `fiscal.products.read` | Dados fiscais faltando nos produtos anunciados |
+| `GET /fiscal/documents` | `fiscal.documents.read` | Lista de notas com filtros |
+| `GET /fiscal/orders/:orderId` | `fiscal.documents.read` | Situação fiscal do pedido, documentos, eventos, capacidades |
+| `POST /fiscal/orders/:orderId/sync` | `fiscal.documents.sync` | Consulta manual (somente leitura; 1 a cada 10 s) |
+| `GET /fiscal/documents/:documentId/xml` | `fiscal.documents.download_xml` | Download autenticado do XML |
+
+Padrões das permissões novas: ADMIN, MANAGER e BILLING têm todas; SUPPORT e VIEWER só as de leitura (`*.read`); STOCKIST nenhuma. `download_xml` não é leitura, porque o XML traz dados do comprador.
+
+Variáveis de ambiente novas (todas opcionais): `FISCAL_SYNC_ENABLED` (padrão `true`), `FISCAL_SYNC_CRON` (padrão `*/15 * * * *`), `FISCAL_STORAGE_DIR` (padrão: `UPLOAD_DIR`). O XML usa a chave `MARKETPLACE_TOKEN_ENCRYPTION_KEY`, que já existe.
+
+### Testes
+
+- Unitários: `cd api && npm test` (inclui as travas de segurança em `src/fiscal/fiscal-safety.spec.ts`: o código fiscal só chama métodos de leitura do cliente do Mercado Livre, o cliente não tem escrita em notas, só consulta e XML estão implementados, logs não levam chave/XML/token e `download_xml` não é dado a papéis de leitura).
+- Integração (PostgreSQL e Redis locais descartáveis): `cd api && npm run build && TEST_DATABASE_URL=postgres://usuario:senha@localhost:5432/postgres npm run test:integration`. Roda 11 suítes, entre elas `fiscal`, `fiscal-channels`, `fiscal-documents`, `fiscal-xml` e `order-fiscal-data`. Cada suíte cria e apaga o próprio banco; hosts que não são locais são recusados.
+- CI: `.github/workflows/integration.yml` roda essas suítes em pull requests e em pushes na `Fiscal-module`, com Postgres 16 e Redis 7 como serviços. Não publica nada e não usa segredos. O workflow de deploy não foi alterado.
+- Fora da lista: `test/products/barcodes.integration.cjs` já falha na `main` ("Cadastre kits pelo cadastro específico de kits."), sem relação com o módulo fiscal.
+- O frontend não tem testes automatizados; as telas fiscais foram conferidas com Playwright e API simulada.
+
+### Plano consolidado para produção (não executado)
+
+Migrations fiscais novas, todas aditivas: `1800000001200-CreateFiscalChannelSettings`, `1800000001300-AddWaitingMarketplaceFiscalStatus` e `1800000001400-CreateFiscalDocuments`. Nenhuma roda sozinha no deploy.
+
+1. Conferir na VPS: `MARKETPLACE_TOKEN_ENCRYPTION_KEY` definida e o volume `uploads` gravável pelo usuário `node` (UID 1000).
+2. Backup manual antes: `systemctl start omni-backup` e conferir que terminou com sucesso (o backup não autoriza nada por si só).
+3. Publicar a API (merge na `main`, que dispara o deploy) e rodar `./deploy/compose.sh --profile tools run --rm migrate`.
+4. Conferir `GET /api/health`, `GET /api/fiscal/channels` e um pedido em `GET /api/fiscal/orders/:id`.
+5. Ativar aos poucos: declarar o faturador `ENABLED` em uma conta e acompanhar os eventos fiscais antes das demais. Para desligar as consultas automáticas, `FISCAL_SYNC_ENABLED=false`.
+6. Rollback: voltar a imagem anterior da API. Só se necessário, rodar os `down` de `1400`, `1300` e `1200` nessa ordem, depois de exportar `fiscal_documents`, `fiscal_document_events` e `fiscal_channel_settings`. Os arquivos em `uploads/fiscal/` podem ficar.
+
+Etapa seguinte prevista: FISCAL 9, plano de homologação controlada com uma conta real (só leitura), que depende de autorização.
+
+---
+
+## Etapa 15 — cadastros fiscais (histórico)
 
 Implementação cadastral, sem emissão. Consulta de fontes: **15/10/2026**.
 
@@ -82,14 +135,14 @@ Swagger: `/api/docs`, tag Fiscal, DTOs e operações documentados. Listagens usa
 
 ## Permissões efetivas
 
-`fiscal.establishments.read/manage`, `fiscal.document_settings.read/manage/change_number`, `fiscal.products.read/manage`, `fiscal.tax_rules.read/manage`, `fiscal.review.submit/approve`, `fiscal.audit.read`.
+`fiscal.establishments.read/manage`, `fiscal.document_settings.read/manage/change_number`, `fiscal.products.read/manage`, `fiscal.tax_rules.read/manage`, `fiscal.review.submit/approve`, `fiscal.audit.read`, e desde as FISCAL 4 a 6: `fiscal.channels.read/manage`, `fiscal.documents.read/sync/download_xml`.
 
 | Papel | Padrão |
 |---|---|
 | ADMIN | Todas |
 | MANAGER / BILLING | Leitura e gestão, envio à revisão; sem aprovação nem alteração manual de número |
 | STOCKIST | Apenas leitura fiscal de produto |
-| SUPPORT / VIEWER | Leitura |
+| SUPPORT / VIEWER | Leitura (`*.read`); sem consulta manual nem download de XML |
 
 Overrides em `fiscal_permission_overrides` prevalecem até sobre ADMIN: negação explícita bloqueia. Não há endpoint de autoatribuição de permissões. Provisionamento deve ser feito por administração autorizada do banco, com permissão válida do catálogo e associação existente. A interface consulta o endpoint de permissões, mas a proteção é sempre repetida pelo backend. Auditoria fiscal tem leitura restrita e imutabilidade no banco.
 
