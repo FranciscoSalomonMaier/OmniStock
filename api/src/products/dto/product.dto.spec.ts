@@ -32,10 +32,10 @@ describe('CreateProductDto', () => {
       ),
     ).resolves.toMatchObject({ purchasePrice: '2.00', costPrice: '2.50' }));
   it('permite informar somente o preço de compra', async () => {
-    const product = await pipe.transform(
+    const product = (await pipe.transform(
       { ...valid, purchasePrice: '2.00' },
       metadata,
-    );
+    )) as CreateProductDto;
     expect(product.purchasePrice).toBe('2.00');
     expect(product.costPrice).toBeUndefined();
   });
