@@ -8,6 +8,8 @@ import {
 import { FiscalReadinessService } from './fiscal-readiness.service';
 import { FiscalPermissionsGuard } from './fiscal-permissions';
 import { FiscalNumberReservationService } from './fiscal.contracts';
+import { FiscalProviderRegistry } from './providers/fiscal-provider.registry';
+import { MercadoLivreFiscalProvider } from './providers/mercado-livre-fiscal.provider';
 @Module({
   imports: [CompaniesModule],
   controllers: [FiscalController],
@@ -15,11 +17,17 @@ import { FiscalNumberReservationService } from './fiscal.contracts';
     FiscalService,
     FiscalReadinessService,
     FiscalPermissionsGuard,
+    MercadoLivreFiscalProvider,
+    FiscalProviderRegistry,
     {
       provide: FiscalNumberReservationService,
       useClass: DisabledFiscalNumberReservationService,
     },
   ],
-  exports: [FiscalReadinessService, FiscalNumberReservationService],
+  exports: [
+    FiscalReadinessService,
+    FiscalNumberReservationService,
+    FiscalProviderRegistry,
+  ],
 })
 export class FiscalModule {}
