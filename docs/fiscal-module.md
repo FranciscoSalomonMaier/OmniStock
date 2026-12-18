@@ -47,7 +47,11 @@ Migrations fiscais novas, todas aditivas: `1800000001200-CreateFiscalChannelSett
 5. Ativar aos poucos: declarar o faturador `ENABLED` em uma conta e acompanhar os eventos fiscais antes das demais. Para desligar as consultas automáticas, `FISCAL_SYNC_ENABLED=false`.
 6. Rollback: voltar a imagem anterior da API. Só se necessário, rodar os `down` de `1400`, `1300` e `1200` nessa ordem, depois de exportar `fiscal_documents`, `fiscal_document_events` e `fiscal_channel_settings`. Os arquivos em `uploads/fiscal/` podem ficar.
 
-Etapa seguinte prevista: FISCAL 9, plano de homologação controlada com uma conta real (só leitura), que depende de autorização.
+### FISCAL 9 — homologação controlada (plano, não executado)
+
+Plano completo: [Omni — Plano de homologação controlada do módulo fiscal](https://claude.ai/artifact/NVdzakRCgNjWPizu4W8iYc). Resumo: uma conta real do Mercado Livre, só leitura, em quatro fases com autorização separada (publicar desligado; consultas manuais de 5 pedidos de referência; reconciliação automática nessa conta por 48 h; demais contas uma a uma). Consultas de acompanhamento somente leitura em [`fiscal-homologation.sql`](fiscal-homologation.sql).
+
+Ajustes recomendados antes da fase 0: (H1) tratar `attributes.environment_type` / `tpAmb` para que nota de homologação da SEFAZ não apareça como autorizada; (H2) remover o agendamento `scheduled-fiscal-sync` do Redis quando `FISCAL_SYNC_ENABLED=false`.
 
 ---
 
