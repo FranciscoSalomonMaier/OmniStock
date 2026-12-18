@@ -195,3 +195,43 @@ Não executado. Só com autorização explícita.
 4. Conferir `GET /api/fiscal/channels` com um usuário administrador.
 
 Rollback: a tabela nova só contém declarações feitas depois da migration. Para voltar, reverter a versão da API e, se necessário, rodar somente o `down` desta migration (`DROP TABLE fiscal_channel_settings`), após exportar a tabela se ela já tiver linhas. Não reverter outras migrations. O backup do passo 1 cobre qualquer falha inesperada.
+
+## FISCAL 5 — consulta de notas no Mercado Livre (somente leitura)
+
+O Omni consulta a nota de venda de cada pedido com `GET /users/{seller_id}/invoices/orders/{order_id}` ([Gestão e Consulta de Notas Fiscais](https://developers.mercadolivre.com.br/pt_br/obtendo-nota-fiscal)). Nenhuma chamada de escrita existe: não há emissão, cancelamento, carta de correção, envio de dados fiscais nem importação de XML.
+
+### Dados
+
+Migrations aditivas:
+
+- `1800000001300-AddWaitingMarketplaceFiscalStatus`: novo status `WAITING_MARKETPLACE` (pedido sem nota; o marketplace ou o vendedor no painel precisa agir). O `down` não remove o rótulo do enum, porque o PostgreSQL não permite; ele devolve as linhas para `PENDING`.
+- `1800000001400-CreateFiscalDocuments`: `fiscal_documents` (uma linha por nota, única por empresa + provedor + id externo; chave de acesso única por empresa e validada com 44 dígitos), `fiscal_document_orders` (N:N, porque uma nota pode cobrir vários pedidos do carrinho), `fiscal_document_events` (histórico de consultas e mudanças) e as colunas `last_checked_at`, `last_error_code` e `last_error_message` em `order_fiscal_data`.
+
+`order_fiscal_data` e `orders.fiscal_status` passam a ser a projeção da nota de venda vinculada. Notas de outros tipos (devolução, crédito, remessas do Full) são guardadas, mas não alteram o pedido. O payload bruto não é armazenado; erros do marketplace são gravados sem números de CPF/CNPJ nem tokens.
+
+### Regras
+
+- `AUTHORIZED` só com status `authorized` **e** chave de acesso de 44 dígitos. Status desconhecido fica `PROCESSING`, com o valor original em `external_status`.
+- O status nunca regride: `AUTHORIZED` só pode virar `CANCELED`, e `CANCELED` é final. Respostas atrasadas ficam registradas como `REGRESSION_IGNORED`.
+- Sem nota (HTTP 404): pedido vai para `WAITING_MARKETPLACE`, se ainda não tinha nota.
+- Erros (token expirado, limite de requisições, indisponibilidade) não mudam o status; ficam em `last_error_*` e no histórico.
+- A consulta é feita fora da transação; a gravação usa lock por pedido, `INSERT ... ON CONFLICT` e `SELECT ... FOR UPDATE`, então webhook, reconciliação, outbox e consulta manual simultâneos geram um só documento e um só vínculo.
+- A reimportação do pedido não toca nesses dados (FISCAL 2).
+
+### Gatilhos
+
+- Manual: `POST /api/fiscal/orders/:orderId/sync` (`fiscal.documents.sync`; ADMIN, MANAGER e BILLING por padrão). Limite de uma consulta a cada 10 s por pedido.
+- Fila `fiscal-sync` (BullMQ), job `SYNC_ORDER` com `jobId` por pedido, 5 tentativas com backoff exponencial para erros temporários.
+- Agendamento `FISCAL_SYNC_CRON` (padrão a cada 15 min; desligável com `FISCAL_SYNC_ENABLED=false`): consome `order_billing_outbox` e reconsulta pedidos pagos dos últimos 30 dias ainda sem nota final, **somente** em conexões com o faturador declarado `ENABLED` (FISCAL 4) e não consultados nos últimos 20 min.
+- Notificações `invoices`: não tratadas nesta etapa. A documentação oficial não descreve o formato do `resource`; a reconciliação cobre o caso.
+
+### Leitura
+
+- `GET /api/fiscal/orders/:orderId` (`fiscal.documents.read`): projeção, documentos, últimos 20 eventos, conta, situação do faturador e capacidades.
+- `GET /api/fiscal/documents?status=&connectionId=&from=&to=&invoiceNumber=&orderNumber=&page=&limit=`: lista de notas com os pedidos vinculados.
+
+Testes: `npm run test:fiscal:documents` (51 verificações, PostgreSQL local descartável e cliente HTTP do Mercado Livre simulado).
+
+### Plano para produção
+
+Não executado. Mesmo procedimento da FISCAL 4: backup manual (`systemctl start omni-backup`), publicar a API, rodar `./deploy/compose.sh --profile tools run --rm migrate` (as três migrations fiscais novas são aditivas e rápidas) e conferir `GET /api/fiscal/channels`. Para ativar consultas automáticas, declare o faturador como `ENABLED` na conta. Rollback: voltar a imagem da API; se necessário, rodar só os `down` de `1800000001400` e `1800000001300`, depois de exportar `fiscal_documents` e `fiscal_document_events` caso já tenham linhas.

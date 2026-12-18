@@ -85,10 +85,12 @@ let db, httpApp;
   };
 
   // Migration rollback and reapply.
-  const [last] = await db.query(
-    'SELECT name FROM migrations ORDER BY id DESC LIMIT 1',
-  );
-  assert.equal(last.name, 'CreateFiscalChannelSettings1800000001200');
+  // Undo later migrations first, then this one.
+  while (
+    (await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0]
+      .name !== 'CreateFiscalChannelSettings1800000001200'
+  )
+    await db.undoLastMigration();
   await db.undoLastMigration();
   ok(
     (await db.query("SELECT to_regclass('fiscal_channel_settings') AS t"))[0]
@@ -157,7 +159,7 @@ let db, httpApp;
   const fiscal = new FiscalService(db);
   const channels = new FiscalChannelsService(
     fiscal,
-    new FiscalProviderRegistry(new MercadoLivreFiscalProvider()),
+    new FiscalProviderRegistry(new MercadoLivreFiscalProvider({})),
   );
 
   // Products linked to listings.
@@ -401,8 +403,10 @@ let db, httpApp;
     'channel without fiscal integration is all unsupported',
   );
   ok(
-    Object.values(mlView.capabilities).every((c) => !c.implemented),
-    'no capability is offered as implemented yet',
+    Object.entries(mlView.capabilities).every(
+      ([op, c]) => c.implemented === (op === 'QUERY_INVOICE'),
+    ),
+    'only the read-only invoice query is implemented',
   );
   ok(
     (await request('/fiscal/channels?logisticType=../../x')).status === 400,

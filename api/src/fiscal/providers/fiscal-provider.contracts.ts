@@ -1,3 +1,4 @@
+import { FiscalStatus } from '../../orders/enums/order.enums';
 import { SalesChannelCode } from '../../sales-channels/enums/sales-channel.enums';
 
 /**
@@ -80,3 +81,40 @@ export const capability = (
 /** Can be offered to the user as a working action in Omni. */
 export const isActionable = (c: FiscalCapability) =>
   c.mode === FiscalCapabilityMode.API && c.implemented;
+
+/** An invoice as Omni understands it, already sanitized. */
+export interface NormalizedInvoice {
+  externalId: string;
+  status: FiscalStatus;
+  externalStatus: string | null;
+  transactionType: string | null;
+  number: string | null;
+  series: string | null;
+  accessKey: string | null;
+  protocol: string | null;
+  issuedAt: Date | null;
+  authorizedAt: Date | null;
+  canceledAt: Date | null;
+  xmlAvailable: boolean;
+  errors: Array<{ code: string; message: string }>;
+}
+
+export interface InvoiceQueryInput {
+  accessToken: string;
+  /** Marketplace account (seller) id. */
+  accountId: string;
+  externalOrderId: string;
+}
+
+/** Optional contract: only providers that can query invoices implement it. */
+export interface InvoiceQueryProvider extends FiscalProvider {
+  /** Returns null when the marketplace has no invoice for the order yet. */
+  queryOrderInvoice(
+    input: InvoiceQueryInput,
+  ): Promise<NormalizedInvoice | null>;
+}
+
+export const canQueryInvoices = (
+  p: FiscalProvider,
+): p is InvoiceQueryProvider =>
+  typeof (p as Partial<InvoiceQueryProvider>).queryOrderInvoice === 'function';

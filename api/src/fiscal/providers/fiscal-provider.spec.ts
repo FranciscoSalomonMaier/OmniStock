@@ -7,9 +7,12 @@ import {
 } from './fiscal-provider.contracts';
 import { FiscalProviderRegistry } from './fiscal-provider.registry';
 import { MercadoLivreFiscalProvider } from './mercado-livre-fiscal.provider';
+import type { MercadoLivreApiClient } from '../../marketplace-connectors/mercado-livre/mercado-livre-api.client';
+
+const api = {} as MercadoLivreApiClient;
 
 describe('fiscal providers', () => {
-  const ml = new MercadoLivreFiscalProvider();
+  const ml = new MercadoLivreFiscalProvider(api);
   const registry = new FiscalProviderRegistry(ml);
   const all = Object.values(Op);
 
@@ -25,10 +28,12 @@ describe('fiscal providers', () => {
     }
   });
 
-  it('offers nothing as a working action before it is implemented', () => {
+  it('only offers the read-only invoice query as a working action', () => {
     for (const logisticType of [null, 'fulfillment', 'drop_off']) {
       const caps = ml.getCapabilities({ logisticType });
-      expect(all.filter((op) => isActionable(caps[op]))).toEqual([]);
+      expect(all.filter((op) => isActionable(caps[op]))).toEqual([
+        Op.QUERY_INVOICE,
+      ]);
     }
   });
 
@@ -88,7 +93,9 @@ describe('fiscal providers', () => {
   });
 
   it('rejects duplicated providers', () => {
-    expect(() => registry.register(new MercadoLivreFiscalProvider())).toThrow();
+    expect(() =>
+      registry.register(new MercadoLivreFiscalProvider(api)),
+    ).toThrow();
   });
 
   it('only lets API capabilities be implemented', () => {

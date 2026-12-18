@@ -134,6 +134,7 @@ import { MarketplaceOrderAdminController } from '../marketplace-connectors/order
     MarketplaceIntegrationService,
     MarketplaceConnectorRegistry,
     MercadoLivreIntegrationService,
+    MercadoLivreApiClient,
   ],
 })
 export class SalesChannelsModule {}

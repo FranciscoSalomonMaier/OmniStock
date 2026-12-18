@@ -23,6 +23,8 @@ export const FISCAL_PERMISSIONS = [
   'fiscal.audit.read',
   'fiscal.channels.read',
   'fiscal.channels.manage',
+  'fiscal.documents.read',
+  'fiscal.documents.sync',
 ] as const;
 export type FiscalPermission = (typeof FISCAL_PERMISSIONS)[number];
 export const RequireFiscalPermission = (p: FiscalPermission) =>

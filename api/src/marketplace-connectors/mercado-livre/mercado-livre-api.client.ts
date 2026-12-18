@@ -6,6 +6,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MarketplaceConnectorError } from '../core/marketplace-errors';
 import type {
+  MercadoLivreInvoice,
   MercadoLivreItem,
   MercadoLivreItemSearchResponse,
   MercadoLivreOrder,
@@ -88,6 +89,16 @@ export class MercadoLivreApiClient {
       q.set('order.date_last_updated.from', updatedSince.toISOString());
     return this.request<MercadoLivreOrderSearchResponse>(
       `/orders/search?${q}`,
+      { token },
+    );
+  }
+  /**
+   * Faturador: invoice linked to an order (read only).
+   * GET /users/{user_id}/invoices/orders/{order_id} — obtendo-nota-fiscal.
+   */
+  getOrderInvoice(token: string, sellerId: string, orderId: string) {
+    return this.request<MercadoLivreInvoice>(
+      `/users/${encodeURIComponent(sellerId)}/invoices/orders/${encodeURIComponent(orderId)}`,
       { token },
     );
   }

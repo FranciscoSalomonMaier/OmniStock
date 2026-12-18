@@ -602,5 +602,10 @@ export class OrderImportService {
 function invoiceStarted(
   f: Pick<OrderFiscalData, 'fiscalStatus' | 'invoiceId'>,
 ) {
-  return f.fiscalStatus !== FiscalStatus.NOT_ISSUED || !!f.invoiceId;
+  // Waiting for the marketplace still means no invoice exists.
+  return (
+    ![FiscalStatus.NOT_ISSUED, FiscalStatus.WAITING_MARKETPLACE].includes(
+      f.fiscalStatus,
+    ) || !!f.invoiceId
+  );
 }

@@ -1,4 +1,18 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { SalesChannelsModule } from '../sales-channels/sales-channels.module';
+import { FiscalDocumentsController } from './fiscal-documents.controller';
+import { FiscalDocumentsService } from './fiscal-documents.service';
+import {
+  FiscalCredentials,
+  MarketplaceFiscalCredentials,
+} from './fiscal-credentials';
+import {
+  FiscalSyncProcessor,
+  FiscalSyncQueueService,
+  FiscalSyncScheduleService,
+} from './fiscal-sync.processor';
+import { FISCAL_SYNC_QUEUE } from './fiscal-sync.jobs';
 import { CompaniesModule } from '../companies/companies.module';
 import { FiscalController } from './fiscal.controller';
 import { FiscalChannelsController } from './fiscal-channels.controller';
@@ -13,8 +27,16 @@ import { FiscalNumberReservationService } from './fiscal.contracts';
 import { FiscalProviderRegistry } from './providers/fiscal-provider.registry';
 import { MercadoLivreFiscalProvider } from './providers/mercado-livre-fiscal.provider';
 @Module({
-  imports: [CompaniesModule],
-  controllers: [FiscalController, FiscalChannelsController],
+  imports: [
+    CompaniesModule,
+    SalesChannelsModule,
+    BullModule.registerQueue({ name: FISCAL_SYNC_QUEUE }),
+  ],
+  controllers: [
+    FiscalController,
+    FiscalChannelsController,
+    FiscalDocumentsController,
+  ],
   providers: [
     FiscalService,
     FiscalReadinessService,
@@ -22,6 +44,11 @@ import { MercadoLivreFiscalProvider } from './providers/mercado-livre-fiscal.pro
     MercadoLivreFiscalProvider,
     FiscalProviderRegistry,
     FiscalChannelsService,
+    FiscalDocumentsService,
+    { provide: FiscalCredentials, useClass: MarketplaceFiscalCredentials },
+    FiscalSyncQueueService,
+    FiscalSyncScheduleService,
+    FiscalSyncProcessor,
     {
       provide: FiscalNumberReservationService,
       useClass: DisabledFiscalNumberReservationService,

@@ -44,6 +44,8 @@ export enum ShippingStatus {
 export enum FiscalStatus {
   NOT_ISSUED = 'NOT_ISSUED',
   PENDING = 'PENDING',
+  /** No invoice yet; the marketplace or the seller in its panel must act. */
+  WAITING_MARKETPLACE = 'WAITING_MARKETPLACE',
   PROCESSING = 'PROCESSING',
   AUTHORIZED = 'AUTHORIZED',
   REJECTED = 'REJECTED',

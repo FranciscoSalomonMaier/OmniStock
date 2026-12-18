@@ -16,6 +16,7 @@ const label: Record<string, string> = {
   ERROR: "Erro",
   PENDING: "Pendente",
   NOT_ISSUED: "Não emitido",
+  WAITING_MARKETPLACE: "Aguardando marketplace",
   UNKNOWN: "Desconhecido",
 };
 export function OrdersPage({ issuesOnly = false }: { issuesOnly?: boolean }) {
