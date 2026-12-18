@@ -164,7 +164,7 @@ describe('Fiscal validation and authorization', () => {
         },
         getRepository: () => ({
           createQueryBuilder: () => ({
-            where: () => ({ getMany: async () => [] }),
+            where: () => ({ getMany: () => Promise.resolve([]) }),
           }),
         }),
       },

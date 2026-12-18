@@ -13,7 +13,7 @@ describe('Product purchase and cost prices', () => {
   function setup() {
     const products = {
       create: jest.fn((value: unknown) => value),
-      save: jest.fn(async (value: unknown) => value),
+      save: jest.fn((value: unknown) => Promise.resolve(value)),
       findOne: jest.fn().mockResolvedValue({ ...product }),
     };
     const args = [
@@ -22,7 +22,7 @@ describe('Product purchase and cost prices', () => {
       {},
       {},
       {},
-      { describe: async () => ({}) },
+      { describe: () => Promise.resolve({}) },
     ] as unknown as ConstructorParameters<typeof ProductsService>;
     return { service: new ProductsService(...args), products };
   }

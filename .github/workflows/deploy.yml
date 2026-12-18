@@ -4,19 +4,58 @@ on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
   
 permissions: {}
 
-concurrency:
-  group: omni-production
-  cancel-in-progress: false
-
 jobs:
+  checks:
+    name: Verificar ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npx eslint ${{ matrix.app == 'api' && '"{src,apps,libs,test}/**/*.ts"' || '.' }}
+
+      - name: Testes
+        if: matrix.app == 'api'
+        run: npm test -- --ci
+
+      - name: Build
+        run: npm run build
+
   deploy:
-    if: github.ref == 'refs/heads/main'
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    concurrency:
+      group: omni-production
+      cancel-in-progress: false
 
     steps:
       - name: Publicar na VPS
