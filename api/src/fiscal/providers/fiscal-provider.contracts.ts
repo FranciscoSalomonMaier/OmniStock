@@ -118,3 +118,20 @@ export const canQueryInvoices = (
   p: FiscalProvider,
 ): p is InvoiceQueryProvider =>
   typeof (p as Partial<InvoiceQueryProvider>).queryOrderInvoice === 'function';
+
+export interface XmlDownloadInput {
+  accessToken: string;
+  accountId: string;
+  /** Invoice id at the provider (fiscal_documents.external_invoice_id). */
+  externalInvoiceId: string;
+}
+
+/** Optional contract: providers that serve the authorized NF-e XML. */
+export interface XmlDownloadProvider extends FiscalProvider {
+  /** Raw authorized XML, or null when the provider has none for the invoice. */
+  downloadAuthorizedXml(input: XmlDownloadInput): Promise<Buffer | null>;
+}
+
+export const canDownloadXml = (p: FiscalProvider): p is XmlDownloadProvider =>
+  typeof (p as Partial<XmlDownloadProvider>).downloadAuthorizedXml ===
+  'function';

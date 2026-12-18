@@ -62,6 +62,7 @@ CREATE TABLE fiscal_document_events(
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_fiscal_document_events_order ON fiscal_document_events(company_id, order_id, created_at DESC);
+CREATE INDEX idx_fiscal_document_events_document ON fiscal_document_events(company_id, fiscal_document_id, created_at DESC);
 ALTER TABLE order_fiscal_data
   ADD COLUMN last_checked_at timestamptz,
   ADD COLUMN last_error_code varchar(80),

@@ -4,15 +4,36 @@ import { ConfigService } from '@nestjs/config';
 import { Job, Queue } from 'bullmq';
 import { randomUUID } from 'crypto';
 import { FiscalDocumentsService } from './fiscal-documents.service';
+import { FiscalXmlService } from './fiscal-xml.service';
 import {
+  FetchInvoiceXmlJob,
   FISCAL_SYNC_QUEUE,
   FiscalSyncSource,
+  FiscalXmlScheduler,
   SyncOrderInvoiceJob,
 } from './fiscal-sync.jobs';
 
 @Injectable()
-export class FiscalSyncQueueService {
-  constructor(@InjectQueue(FISCAL_SYNC_QUEUE) private queue: Queue) {}
+export class FiscalSyncQueueService extends FiscalXmlScheduler {
+  constructor(@InjectQueue(FISCAL_SYNC_QUEUE) private queue: Queue) {
+    super();
+  }
+  /** One pending XML retrieval per document. */
+  scheduleXml(companyId: string, documentId: string, source: FiscalSyncSource) {
+    const data: FetchInvoiceXmlJob = {
+      companyId,
+      documentId,
+      source,
+      correlationId: randomUUID(),
+    };
+    return this.queue.add('FETCH_XML', data, {
+      jobId: `fiscal-xml-${documentId}`,
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 60_000 },
+      removeOnComplete: true,
+      removeOnFail: { count: 1000 },
+    });
+  }
   /** One pending query per order: concurrent triggers collapse into it. */
   enqueue(companyId: string, orderId: string, source: FiscalSyncSource) {
     const data: SyncOrderInvoiceJob = {
@@ -58,11 +79,29 @@ export class FiscalSyncProcessor extends WorkerHost {
   private readonly log = new Logger(FiscalSyncProcessor.name);
   constructor(
     private documents: FiscalDocumentsService,
+    private xml: FiscalXmlService,
     private queue: FiscalSyncQueueService,
   ) {
     super();
   }
-  async process(job: Job<SyncOrderInvoiceJob>) {
+  async process(job: Job<SyncOrderInvoiceJob | FetchInvoiceXmlJob>) {
+    if (job.name === 'FETCH_XML') {
+      const d = job.data as FetchInvoiceXmlJob;
+      const result = await this.xml.fetchAndStore(d.companyId, d.documentId, {
+        source: d.source,
+        correlationId: d.correlationId,
+        throwRetryable: true,
+      });
+      this.log.log({
+        event: 'fiscal.xml',
+        correlationId: d.correlationId,
+        companyId: d.companyId,
+        documentId: d.documentId,
+        outcome: result.outcome,
+        errorCode: result.error?.code ?? null,
+      });
+      return { outcome: result.outcome };
+    }
     if (job.name === 'SCHEDULED_SCAN') {
       const outbox = await this.documents.takeBillingOutbox(100);
       for (const r of outbox)
@@ -78,9 +117,20 @@ export class FiscalSyncProcessor extends WorkerHost {
           r.orderId,
           FiscalSyncSource.RECONCILIATION,
         );
-      return { outbox: outbox.length, reconciliation: due.length };
+      const xml = await this.xml.xmlCandidates(200);
+      for (const r of xml)
+        await this.queue.scheduleXml(
+          r.companyId,
+          r.documentId,
+          FiscalSyncSource.RECONCILIATION,
+        );
+      return {
+        outbox: outbox.length,
+        reconciliation: due.length,
+        xml: xml.length,
+      };
     }
-    const d = job.data;
+    const d = job.data as SyncOrderInvoiceJob;
     const result = await this.documents.syncOrder(d.companyId, d.orderId, {
       source: d.source,
       correlationId: d.correlationId,

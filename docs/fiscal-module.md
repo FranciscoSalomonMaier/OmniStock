@@ -235,3 +235,45 @@ Testes: `npm run test:fiscal:documents` (51 verificações, PostgreSQL local des
 ### Plano para produção
 
 Não executado. Mesmo procedimento da FISCAL 4: backup manual (`systemctl start omni-backup`), publicar a API, rodar `./deploy/compose.sh --profile tools run --rm migrate` (as três migrations fiscais novas são aditivas e rápidas) e conferir `GET /api/fiscal/channels`. Para ativar consultas automáticas, declare o faturador como `ENABLED` na conta. Rollback: voltar a imagem da API; se necessário, rodar só os `down` de `1800000001400` e `1800000001300`, depois de exportar `fiscal_documents` e `fiscal_document_events` caso já tenham linhas.
+
+## FISCAL 6 — XML autorizado (armazenamento e download)
+
+O Omni baixa o XML da NF-e autorizada com `GET /users/{seller_id}/invoices/documents/xml/{invoice_id}/authorized` ([Gestão e Consulta de Notas Fiscais](https://developers.mercadolivre.com.br/pt_br/obtendo-nota-fiscal)), só leitura. O DANFE continua no painel do Mercado Livre, porque a API não documenta o download dele.
+
+### Validação
+
+Antes de gravar, o XML precisa: ter até 2 MB (o limite também vale durante o download), ser UTF-8 válido, não ter `<!DOCTYPE>` nem `<!ENTITY>` (o arquivo nunca passa por um parser XML, o que evita XXE), ter `nfeProc`, `NFe` e `protNFe`, e ter o `Id="NFe…"` do `infNFe` e todos os `chNFe` iguais à chave de acesso da nota no Omni. Um XML de outra nota nunca é gravado. O status `cStat` não é usado para decidir a autorização: ela vem da consulta da FISCAL 5.
+
+### Armazenamento
+
+- Raiz: `FISCAL_STORAGE_DIR` ou, se vazio, `UPLOAD_DIR`. Em produção fica no volume `uploads`, que não é servido pelo Caddy nem pela API e já entra no backup restic.
+- Chave gerada pelo servidor: `fiscal/{companyId}/{documentId}.xml.enc`. Nenhum caminho vem do cliente, e há conferência de que o caminho resolvido fica dentro da raiz.
+- Criptografia AES-256-GCM com chave derivada por HKDF de `MARKETPLACE_TOKEN_ENCRYPTION_KEY`. A chave do arquivo entra como dado autenticado, então copiar o arquivo de uma nota para o lugar de outra falha na verificação. Sem a chave configurada, nada é gravado.
+- Escrita atômica (arquivo temporário + `rename`), arquivo `0600` e pasta `0700`. O SHA-256 do XML em texto claro fica em `xml_sha256` e é conferido a cada leitura.
+- O armazenamento é um cache da cópia do marketplace: arquivo ausente ou alterado gera `XML_INTEGRITY_FAILED` e, se a nota está autorizada, o XML é baixado de novo.
+
+### Gatilhos
+
+- Quando a consulta (FISCAL 5) encontra uma nota autorizada sem XML, a fila `fiscal-sync` recebe o job `FETCH_XML` (`jobId` por documento, 5 tentativas com backoff exponencial a partir de 1 min).
+- O agendamento periódico também procura notas autorizadas dos últimos 30 dias sem XML, em contas conectadas, com menos de 5 falhas e nenhuma falha na última hora.
+- O download pelo usuário busca o XML na hora, se ainda não estiver armazenado.
+- Falhas (XML indisponível, inválido, erro do marketplace ou do armazenamento) viram eventos `XML_*` e **nunca** mudam o status fiscal da nota ou do pedido.
+
+### Download
+
+`GET /api/fiscal/documents/:documentId/xml`, com a nova permissão `fiscal.documents.download_xml` (ADMIN, MANAGER e BILLING por padrão; VIEWER e STOCKIST não, porque o XML traz dados do comprador; pode ser liberada por usuário em `fiscal_permission_overrides`).
+
+- Documento de outra empresa: 404. Nota não autorizada: 409. Nota cancelada: o XML autorizado armazenado continua disponível.
+- Resposta `application/xml`, `Content-Disposition: attachment; filename="NFe{chave}.xml"`, `Cache-Control: no-store` e `X-Content-Type-Options: nosniff`.
+- Cada download vira evento `XML_DOWNLOADED` com o usuário. Logs e eventos guardam só ids, hash e tamanho, nunca o conteúdo do XML.
+- `GET /api/fiscal/orders/:orderId` mostra `xmlStored` em cada documento e os eventos de XML.
+
+Testes: `npm run test:fiscal:xml` (32 verificações, PostgreSQL local descartável, cliente do Mercado Livre simulado e pasta temporária), mais os testes unitários `nfe-xml.spec.ts` e `fiscal-storage.service.spec.ts`.
+
+### Plano para produção
+
+Não executado. Esta etapa não tem migration nova: só acrescenta o índice `idx_fiscal_document_events_document` à `1800000001400`, que ainda não rodou em produção. Antes de publicar:
+
+1. Conferir que o volume `uploads` é gravável pelo usuário `node` (UID 1000) e que `MARKETPLACE_TOKEN_ENCRYPTION_KEY` está definido. Perder essa chave torna os XML ilegíveis; eles podem ser baixados de novo do marketplace enquanto ele os mantiver.
+2. Seguir o plano da FISCAL 5 (backup manual, publicar a API, rodar as migrations).
+3. Rollback: voltar a imagem da API. Os arquivos em `uploads/fiscal/` podem ficar; não são servidos por nenhuma rota antiga.

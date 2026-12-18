@@ -6,6 +6,8 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Res,
+  StreamableFile,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
@@ -27,6 +29,8 @@ import {
   RequireFiscalPermission,
 } from './fiscal-permissions';
 import { FiscalSyncSource } from './fiscal-sync.jobs';
+import { FiscalXmlService } from './fiscal-xml.service';
+import type { Response } from 'express';
 
 @ApiTags('Fiscal')
 @ApiBearerAuth()
@@ -35,7 +39,28 @@ import { FiscalSyncSource } from './fiscal-sync.jobs';
 @UseFilters(FiscalExceptionFilter)
 @Controller('fiscal')
 export class FiscalDocumentsController {
-  constructor(private documents: FiscalDocumentsService) {}
+  constructor(
+    private documents: FiscalDocumentsService,
+    private xml: FiscalXmlService,
+  ) {}
+  /** Authorized NF-e XML of a document of the current company. */
+  @Get('documents/:documentId/xml')
+  @RequireFiscalPermission('fiscal.documents.download_xml')
+  @ApiOperation({ summary: 'downloadFiscalDocumentXml' })
+  async downloadXml(
+    @CurrentMembership() m: CompanyMember,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.xml.download(m.companyId, documentId, m.userId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(file.data, {
+      type: 'application/xml; charset=utf-8',
+      disposition: `attachment; filename="${file.filename}"`,
+      length: file.data.length,
+    });
+  }
   @Get('documents')
   @RequireFiscalPermission('fiscal.documents.read')
   @ApiOperation({ summary: 'listFiscalDocuments' })

@@ -10,3 +10,18 @@ export interface SyncOrderInvoiceJob {
   source: FiscalSyncSource;
   correlationId: string;
 }
+export interface FetchInvoiceXmlJob {
+  companyId: string;
+  documentId: string;
+  source: FiscalSyncSource;
+  correlationId: string;
+}
+
+/** Schedules the retrieval of an authorized XML outside the request. */
+export abstract class FiscalXmlScheduler {
+  abstract scheduleXml(
+    companyId: string,
+    documentId: string,
+    source: FiscalSyncSource,
+  ): Promise<unknown>;
+}

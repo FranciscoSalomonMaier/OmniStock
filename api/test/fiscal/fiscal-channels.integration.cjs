@@ -404,9 +404,10 @@ let db, httpApp;
   );
   ok(
     Object.entries(mlView.capabilities).every(
-      ([op, c]) => c.implemented === (op === 'QUERY_INVOICE'),
+      ([op, c]) =>
+        c.implemented === ['QUERY_INVOICE', 'DOWNLOAD_XML'].includes(op),
     ),
-    'only the read-only invoice query is implemented',
+    'only read-only operations (invoice query, XML) are implemented',
   );
   ok(
     (await request('/fiscal/channels?logisticType=../../x')).status === 400,

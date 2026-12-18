@@ -28,11 +28,12 @@ describe('fiscal providers', () => {
     }
   });
 
-  it('only offers the read-only invoice query as a working action', () => {
+  it('only offers read-only operations (invoice query, XML) as working actions', () => {
     for (const logisticType of [null, 'fulfillment', 'drop_off']) {
       const caps = ml.getCapabilities({ logisticType });
       expect(all.filter((op) => isActionable(caps[op]))).toEqual([
         Op.QUERY_INVOICE,
+        Op.DOWNLOAD_XML,
       ]);
     }
   });

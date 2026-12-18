@@ -2,7 +2,9 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
@@ -22,7 +24,7 @@ import {
 } from './entities/fiscal-document.entity';
 import { FiscalChannelSetting } from './entities/fiscal-channel-setting.entity';
 import { FiscalCredentials } from './fiscal-credentials';
-import { FiscalSyncSource } from './fiscal-sync.jobs';
+import { FiscalSyncSource, FiscalXmlScheduler } from './fiscal-sync.jobs';
 import {
   canQueryInvoices,
   NormalizedInvoice,
@@ -36,6 +38,8 @@ export interface FiscalSyncResult {
   outcome: FiscalSyncOutcome;
   fiscalStatus: FiscalStatus;
   documentId: string | null;
+  /** Authorized document whose XML is not stored yet. */
+  xmlPending?: boolean;
   error: {
     code: string;
     message: string;
@@ -74,10 +78,12 @@ export function canMoveFiscalStatus(prev: FiscalStatus, next: FiscalStatus) {
 
 @Injectable()
 export class FiscalDocumentsService {
+  private readonly log = new Logger(FiscalDocumentsService.name);
   constructor(
     private readonly db: DataSource,
     private readonly providers: FiscalProviderRegistry,
     private readonly credentials: FiscalCredentials,
+    @Optional() private readonly xmlScheduler?: FiscalXmlScheduler,
   ) {}
 
   private async loadOrder(companyId: string, orderId: string) {
@@ -161,7 +167,7 @@ export class FiscalDocumentsService {
         },
       };
     }
-    return this.db.transaction((m) =>
+    const result = await this.db.transaction((m) =>
       this.apply(
         m,
         order,
@@ -172,6 +178,20 @@ export class FiscalDocumentsService {
         correlationId,
       ),
     );
+    if (result.xmlPending && result.documentId && this.xmlScheduler)
+      // The XML is fetched by the queue; a scheduling failure is retried by
+      // the periodic scan and never fails the invoice query.
+      await this.xmlScheduler
+        .scheduleXml(companyId, result.documentId, options.source)
+        .catch((error: unknown) =>
+          this.log.warn({
+            event: 'fiscal.xml.schedule_failed',
+            companyId,
+            documentId: result.documentId,
+            error: error instanceof Error ? error.name : 'unknown',
+          }),
+        );
+    return result;
   }
 
   private async lockOrder(m: EntityManager, order: Order) {
@@ -488,6 +508,10 @@ export class FiscalDocumentsService {
       outcome: 'FOUND',
       fiscalStatus: next,
       documentId: doc.id,
+      xmlPending:
+        doc.status === FiscalStatus.AUTHORIZED &&
+        !!doc.accessKey &&
+        !doc.xmlStorageKey,
       error: null,
     };
   }
@@ -514,11 +538,18 @@ export class FiscalDocumentsService {
           })
           .orderBy('d.created_at', 'DESC')
           .getMany(),
-        this.db.getRepository(FiscalDocumentEvent).find({
-          where: { companyId, orderId },
-          order: { createdAt: 'DESC' },
-          take: 20,
-        }),
+        this.db
+          .getRepository(FiscalDocumentEvent)
+          .createQueryBuilder('e')
+          .where(
+            `e.companyId=:companyId AND (e.orderId=:orderId OR e.fiscal_document_id IN (
+               SELECT l.fiscal_document_id FROM fiscal_document_orders l
+                WHERE l.company_id=:companyId AND l.order_id=:orderId))`,
+            { companyId, orderId },
+          )
+          .orderBy('e.created_at', 'DESC')
+          .take(20)
+          .getMany(),
         this.db.query<Array<{ logisticType: string | null }>>(
           'SELECT logistic_type AS "logisticType" FROM order_shipments WHERE company_id=$1 AND order_id=$2 ORDER BY created_at DESC LIMIT 1',
           [companyId, orderId],
@@ -596,6 +627,7 @@ export class FiscalDocumentsService {
       authorizedAt: d.authorizedAt,
       canceledAt: d.canceledAt,
       xmlAvailable: d.xmlAvailable,
+      xmlStored: !!d.xmlStorageKey,
       lastErrorCode: d.lastErrorCode,
       lastErrorMessage: d.lastErrorMessage,
       lastCheckedAt: d.lastCheckedAt,

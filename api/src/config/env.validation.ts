@@ -123,6 +123,7 @@ export const envValidationSchema = Joi.object({
   ORDER_SYNC_CRON: Joi.string().default('*/5 * * * *'),
   FISCAL_SYNC_ENABLED: Joi.boolean().default(true),
   FISCAL_SYNC_CRON: Joi.string().default('*/15 * * * *'),
+  FISCAL_STORAGE_DIR: Joi.string().allow('').optional(),
   ORDER_SYNC_OVERLAP_MINUTES: Joi.number().integer().min(1).default(10),
   ORDER_IMPORT_MAX_ATTEMPTS: Joi.number().integer().min(1).max(20).default(5),
   ORDER_IMPORT_CONCURRENCY: Joi.number().integer().min(1).max(20).default(5),

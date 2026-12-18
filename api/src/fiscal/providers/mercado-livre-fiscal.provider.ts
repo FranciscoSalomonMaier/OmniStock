@@ -10,8 +10,11 @@ import {
   FiscalOperation as Op,
   InvoiceQueryInput,
   InvoiceQueryProvider,
+  XmlDownloadInput,
+  XmlDownloadProvider,
 } from './fiscal-provider.contracts';
 import { mapMercadoLivreInvoice } from './mercado-livre-invoice.mapper';
+import { MAX_NFE_XML_BYTES } from '../nfe-xml';
 
 const DOCS = 'https://developers.mercadolivre.com.br/pt_br';
 const REF = {
@@ -32,11 +35,13 @@ const PANEL = 'no painel do Mercado Livre (Faturamento > Notas fiscais)';
 
 /**
  * Mercado Livre Faturador, as documented on 2026-12-18. Only read operations
- * are implemented. Write operations (issuing, fiscal data of listings, XML
+ * are implemented (invoice query and authorized XML download). Write operations (issuing, fiscal data of listings, XML
  * import) stay not implemented until explicitly approved.
  */
 @Injectable()
-export class MercadoLivreFiscalProvider implements InvoiceQueryProvider {
+export class MercadoLivreFiscalProvider
+  implements InvoiceQueryProvider, XmlDownloadProvider
+{
   readonly channelCode = SalesChannelCode.MERCADO_LIVRE;
   readonly name = 'MERCADO_LIVRE_FATURADOR';
   constructor(private readonly api: MercadoLivreApiClient) {}
@@ -64,6 +69,25 @@ export class MercadoLivreFiscalProvider implements InvoiceQueryProvider {
     }
   }
 
+  /** GET only. A 404 means the XML is not (yet) available. */
+  async downloadAuthorizedXml(input: XmlDownloadInput) {
+    try {
+      return await this.api.getInvoiceXml(
+        input.accessToken,
+        input.accountId,
+        input.externalInvoiceId,
+        MAX_NFE_XML_BYTES,
+      );
+    } catch (error) {
+      if (
+        error instanceof MarketplaceConnectorError &&
+        error.code === 'RESOURCE_NOT_FOUND'
+      )
+        return null;
+      throw error;
+    }
+  }
+
   getCapabilities({ logisticType }: FiscalCapabilityContext) {
     const full = logisticType === ML_FULFILLMENT;
     const caps: FiscalCapabilities = {
@@ -71,7 +95,10 @@ export class MercadoLivreFiscalProvider implements InvoiceQueryProvider {
         implemented: true,
         reference: REF.query,
       }),
-      [Op.DOWNLOAD_XML]: capability(Mode.API, { reference: REF.query }),
+      [Op.DOWNLOAD_XML]: capability(Mode.API, {
+        implemented: true,
+        reference: REF.query,
+      }),
       [Op.DOWNLOAD_DANFE]: capability(Mode.UNSUPPORTED, {
         guidance: `A API não documenta o download do DANFE. Baixe o DANFE ${PANEL}.`,
         reference: REF.query,

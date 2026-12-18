@@ -724,6 +724,11 @@ let db, httpApp;
     providers: [
       { provide: DataSource, useValue: db },
       { provide: FiscalDocumentsService, useValue: docs },
+      {
+        provide: require('../../src/fiscal/fiscal-xml.service')
+          .FiscalXmlService,
+        useValue: {},
+      },
       FiscalPermissionsGuard,
       CompanyGuard,
       {
