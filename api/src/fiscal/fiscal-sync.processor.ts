@@ -52,6 +52,8 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
   }
 }
 
+export const FISCAL_SYNC_SCHEDULER = 'scheduled-fiscal-sync';
+
 @Injectable()
 export class FiscalSyncScheduleService implements OnModuleInit {
   constructor(
@@ -59,9 +61,14 @@ export class FiscalSyncScheduleService implements OnModuleInit {
     private config: ConfigService,
   ) {}
   async onModuleInit() {
-    if (!(this.config.get<boolean>('FISCAL_SYNC_ENABLED') ?? true)) return;
+    if (!(this.config.get<boolean>('FISCAL_SYNC_ENABLED') ?? true)) {
+      // The scheduler lives in Redis and outlives the process: turning the
+      // flag off must remove it, not just skip creating it.
+      await this.queue.removeJobScheduler(FISCAL_SYNC_SCHEDULER);
+      return;
+    }
     await this.queue.upsertJobScheduler(
-      'scheduled-fiscal-sync',
+      FISCAL_SYNC_SCHEDULER,
       {
         pattern: this.config.get<string>('FISCAL_SYNC_CRON') ?? '*/15 * * * *',
       },

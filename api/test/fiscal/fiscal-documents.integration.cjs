@@ -632,6 +632,72 @@ let db, httpApp;
   console.log('PASS 15. queue mode rethrows rate limit for retry');
   answers.delete('4000000000000061');
 
+  // H1. Homologation invoice reported by the marketplace: kept, not projected.
+  const h1 = await order(connA, '4000000000000101');
+  answers.set(
+    '4000000000000101',
+    authorized('INV-H1', {
+      attributes: {
+        ...authorized('INV-H1').attributes,
+        invoice_key: '12'.repeat(22),
+        environment_type: 'homologation',
+      },
+    }),
+  );
+  r = await sync(companyA, h1.id);
+  ok(
+    r.outcome === 'FOUND' &&
+      r.fiscalStatus === 'WAITING_MARKETPLACE' &&
+      (await orderRow(h1.id)).fiscal_status === 'WAITING_MARKETPLACE' &&
+      (await fiscalRow(h1.id)).invoice_id === null,
+    'H1. homologation invoice does not mark the order as authorized',
+  );
+  const [hd] = await db.query('SELECT * FROM fiscal_documents WHERE id=$1', [
+    r.documentId,
+  ]);
+  ok(
+    hd.status === 'AUTHORIZED' && hd.environment === 'HOMOLOGATION',
+    'H1. homologation document kept with its environment',
+  );
+  // An order projected before the environment was reported is corrected.
+  const h2 = await order(connA, '4000000000000102');
+  answers.set(
+    '4000000000000102',
+    authorized('INV-H2', {
+      attributes: {
+        ...authorized('INV-H2').attributes,
+        invoice_key: '13'.repeat(22),
+      },
+    }),
+  );
+  await sync(companyA, h2.id);
+  ok(
+    (await orderRow(h2.id)).fiscal_status === 'AUTHORIZED',
+    'H1. unknown environment projected as authorized',
+  );
+  answers.set(
+    '4000000000000102',
+    authorized('INV-H2', {
+      attributes: {
+        ...authorized('INV-H2').attributes,
+        invoice_key: '13'.repeat(22),
+        environment_type: 'homologation',
+      },
+    }),
+  );
+  await sync(companyA, h2.id);
+  ok(
+    (await orderRow(h2.id)).fiscal_status === 'WAITING_MARKETPLACE' &&
+      (await fiscalRow(h2.id)).invoice_id === null &&
+      (
+        await db.query(
+          "SELECT 1 FROM fiscal_document_events WHERE order_id=$1 AND action='HOMOLOGATION_WITHDRAWN'",
+          [h2.id],
+        )
+      ).length === 1,
+    'H1. later homologation report withdraws the projection',
+  );
+
   // 5. Channel without fiscal integration.
   const s1 = await order(connShopee, 'SHOP-1');
   const callsBefore = calls.length;

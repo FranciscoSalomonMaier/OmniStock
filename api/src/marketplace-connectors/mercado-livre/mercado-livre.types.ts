@@ -113,6 +113,7 @@ export interface MercadoLivreInvoice {
     xml_location?: string | null;
     status_code?: string | number | null;
     status_description?: string | null;
+    environment_type?: string | null;
   } | null;
   fiscal_data?: { transaction_type?: string | null } | null;
   items?: Array<{ external_order_id?: string | number | null }> | null;

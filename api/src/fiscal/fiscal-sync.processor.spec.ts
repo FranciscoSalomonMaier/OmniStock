@@ -1,9 +1,12 @@
 import type { Queue } from 'bullmq';
 import { MarketplaceConnectorError } from '../marketplace-connectors/core/marketplace-errors';
 import { FiscalSyncSource } from './fiscal-sync.jobs';
+import { ConfigService } from '@nestjs/config';
 import {
+  FISCAL_SYNC_SCHEDULER,
   FiscalSyncProcessor,
   FiscalSyncQueueService,
+  FiscalSyncScheduleService,
 } from './fiscal-sync.processor';
 import type { FiscalDocumentsService } from './fiscal-documents.service';
 import type { FiscalXmlService } from './fiscal-xml.service';
@@ -109,5 +112,39 @@ describe('fiscal sync queue', () => {
       correlationId: 'y',
       throwRetryable: true,
     });
+  });
+});
+
+describe('fiscal sync schedule', () => {
+  const make = (enabled: boolean | undefined) => {
+    const queue = {
+      upsertJobScheduler: jest.fn().mockResolvedValue({}),
+      removeJobScheduler: jest.fn().mockResolvedValue(true),
+    };
+    const config = new ConfigService(
+      enabled === undefined ? {} : { FISCAL_SYNC_ENABLED: enabled },
+    );
+    return {
+      queue,
+      service: new FiscalSyncScheduleService(queue as unknown as Queue, config),
+    };
+  };
+  it('creates the scheduler when enabled (default)', async () => {
+    const { queue, service } = make(undefined);
+    await service.onModuleInit();
+    expect(queue.upsertJobScheduler).toHaveBeenCalledWith(
+      FISCAL_SYNC_SCHEDULER,
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
+  });
+  it('removes an existing scheduler when disabled', async () => {
+    const { queue, service } = make(false);
+    await service.onModuleInit();
+    expect(queue.removeJobScheduler).toHaveBeenCalledWith(
+      FISCAL_SYNC_SCHEDULER,
+    );
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 });

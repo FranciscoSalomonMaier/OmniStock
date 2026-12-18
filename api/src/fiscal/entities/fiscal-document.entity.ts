@@ -15,6 +15,13 @@ export enum FiscalDocumentOrigin {
   EXTERNAL = 'EXTERNAL',
 }
 
+/** SEFAZ environment of the invoice; homologation has no fiscal value. */
+export enum FiscalEnvironment {
+  PRODUCTION = 'PRODUCTION',
+  HOMOLOGATION = 'HOMOLOGATION',
+  UNKNOWN = 'UNKNOWN',
+}
+
 @Entity('fiscal_documents')
 export class FiscalDocument {
   @PrimaryGeneratedColumn('uuid') id: string;
@@ -34,6 +41,8 @@ export class FiscalDocument {
   transactionType: string | null;
   @Column({ type: 'enum', enum: FiscalStatus, enumName: 'fiscal_status_enum' })
   status: FiscalStatus;
+  @Column({ type: 'varchar', length: 20, default: FiscalEnvironment.UNKNOWN })
+  environment: FiscalEnvironment;
   @Column({
     name: 'external_status',
     type: 'varchar',

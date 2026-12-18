@@ -15,6 +15,7 @@ const tag = (name: string) =>
  * parsed by an XML engine: DTDs and entities are refused outright, and the
  * access key must match the invoice the marketplace reported, so a response
  * for another invoice (or another company) is never stored under this one.
+ * Returns the SEFAZ environment (tpAmb) the document was issued in.
  */
 export function validateAuthorizedNfeXml(buffer: Buffer, accessKey: string) {
   if (!buffer.length) throw new InvalidNfeXmlError('XML vazio.');
@@ -41,5 +42,17 @@ export function validateAuthorizedNfeXml(buffer: Buffer, accessKey: string) {
     throw new InvalidNfeXmlError(
       'A chave do protocolo não confere com a nota.',
     );
-  return true;
+  // tpAmb appears in the NF-e (ide) and in the protocol (infProt).
+  const environments = new Set(
+    [...text.matchAll(/<(?:\w+:)?tpAmb>\s*([12])\s*<\//g)].map((m) => m[1]),
+  );
+  if (environments.size !== 1)
+    throw new InvalidNfeXmlError(
+      'Ambiente da NF-e (tpAmb) ausente ou inconsistente.',
+    );
+  return {
+    environment: environments.has('1')
+      ? ('PRODUCTION' as const)
+      : ('HOMOLOGATION' as const),
+  };
 }

@@ -5,6 +5,7 @@ import {
   downloadFiscalXml,
   fiscalStatusLabel,
   formatDateTime,
+  HOMOLOGATION_LABEL,
   listFiscalDocuments,
   type FiscalDocumentView,
 } from "./fiscal-documents";
@@ -225,6 +226,11 @@ export function FiscalDocumentsPanel({
                   <span className={`fiscal-badge status-${d.status}`}>
                     {fiscalStatusLabel[d.status] ?? d.status}
                   </span>
+                  {d.environment === "HOMOLOGATION" && (
+                    <span className="fiscal-badge homologation">
+                      {HOMOLOGATION_LABEL}
+                    </span>
+                  )}
                   {d.lastErrorMessage && <small>{d.lastErrorMessage}</small>}
                 </td>
                 <td>

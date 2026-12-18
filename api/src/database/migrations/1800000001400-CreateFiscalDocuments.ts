@@ -16,6 +16,7 @@ export class CreateFiscalDocuments1800000001400 implements MigrationInterface {
   external_invoice_id varchar(80) NOT NULL,
   transaction_type varchar(40),
   status fiscal_status_enum NOT NULL,
+  environment varchar(20) NOT NULL DEFAULT 'UNKNOWN' CHECK(environment IN ('PRODUCTION','HOMOLOGATION','UNKNOWN')),
   external_status varchar(60),
   invoice_number varchar(30),
   invoice_series varchar(10),

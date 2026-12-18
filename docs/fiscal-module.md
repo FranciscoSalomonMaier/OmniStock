@@ -51,7 +51,10 @@ Migrations fiscais novas, todas aditivas: `1800000001200-CreateFiscalChannelSett
 
 Plano completo: [Omni — Plano de homologação controlada do módulo fiscal](https://claude.ai/artifact/NVdzakRCgNjWPizu4W8iYc). Resumo: uma conta real do Mercado Livre, só leitura, em quatro fases com autorização separada (publicar desligado; consultas manuais de 5 pedidos de referência; reconciliação automática nessa conta por 48 h; demais contas uma a uma). Consultas de acompanhamento somente leitura em [`fiscal-homologation.sql`](fiscal-homologation.sql).
 
-Ajustes recomendados antes da fase 0: (H1) tratar `attributes.environment_type` / `tpAmb` para que nota de homologação da SEFAZ não apareça como autorizada; (H2) remover o agendamento `scheduled-fiscal-sync` do Redis quando `FISCAL_SYNC_ENABLED=false`.
+Ajustes feitos antes da fase 0:
+
+- **H1, ambiente da SEFAZ.** `fiscal_documents.environment` (`PRODUCTION`, `HOMOLOGATION`, `UNKNOWN`; coluna na migration `1400`, que ainda não rodou em produção) vem de `attributes.environment_type` e, quando ausente, do `tpAmb` do XML. Nota de homologação é guardada, mas nunca projeta `AUTHORIZED` no pedido. Se o pedido já tinha sido projetado (ambiente descoberto depois, pela consulta ou pelo XML), a projeção é retirada explicitamente: pedido volta a `WAITING_MARKETPLACE`, com evento `HOMOLOGATION_WITHDRAWN` e linha no histórico do pedido. XML cujo `tpAmb` contradiz o ambiente informado pelo marketplace é recusado (`XML_INVALID`). As telas mostram "Homologação (sem valor fiscal)".
+- **H2, desligar de verdade.** Com `FISCAL_SYNC_ENABLED=false`, a API remove o agendamento `scheduled-fiscal-sync` do Redis ao iniciar.
 
 ---
 

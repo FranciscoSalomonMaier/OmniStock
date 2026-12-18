@@ -11,6 +11,7 @@ import {
   fiscalStatusLabel,
   formatAccessKey,
   formatDateTime,
+  HOMOLOGATION_LABEL,
   orderFiscal,
   sourceLabel,
   syncOrderFiscal,
@@ -155,6 +156,13 @@ export function OrderFiscalSection({
           )}
         </div>
       </div>
+      {view.documents.some((d) => d.environment === "HOMOLOGATION") && (
+        <p className="order-issue WARNING">
+          O marketplace tem uma nota emitida no ambiente de homologação da SEFAZ
+          para este pedido. Ela não tem valor fiscal e não conta como nota do
+          pedido.
+        </p>
+      )}
       {notice && <p role="status">{notice}</p>}
       {error && <p className="form-error">{error}</p>}
 
@@ -252,6 +260,14 @@ export function OrderFiscalSection({
                 {d.transactionType ?? "nota"} ·{" "}
                 {fiscalStatusLabel[d.status] ?? d.status} · nº{" "}
                 {d.invoiceNumber ?? "—"}
+                {d.environment === "HOMOLOGATION" && (
+                  <>
+                    {" "}
+                    <span className="order-badge PROCESSING">
+                      {HOMOLOGATION_LABEL}
+                    </span>
+                  </>
+                )}
                 {canXml && xmlReady(d) && (
                   <>
                     {" "}

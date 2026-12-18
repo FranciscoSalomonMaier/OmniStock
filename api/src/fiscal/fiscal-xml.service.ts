@@ -12,7 +12,9 @@ import { SalesChannelConnection } from '../sales-channels/entities/sales-channel
 import {
   FiscalDocument,
   FiscalDocumentEvent,
+  FiscalEnvironment,
 } from './entities/fiscal-document.entity';
+import { withdrawHomologationProjection } from './fiscal-projection';
 import { FiscalCredentials } from './fiscal-credentials';
 import {
   FiscalStorageError,
@@ -182,8 +184,17 @@ export class FiscalXmlService {
       );
       return { outcome: 'NOT_AVAILABLE', error: null };
     }
+    let environment: FiscalEnvironment;
     try {
-      validateAuthorizedNfeXml(xml, doc.accessKey);
+      environment = validateAuthorizedNfeXml(xml, doc.accessKey)
+        .environment as FiscalEnvironment;
+      if (
+        doc.environment !== FiscalEnvironment.UNKNOWN &&
+        doc.environment !== environment
+      )
+        throw new InvalidNfeXmlError(
+          'O ambiente do XML (tpAmb) não confere com o informado pelo marketplace.',
+        );
     } catch (error) {
       if (!(error instanceof InvalidNfeXmlError)) throw error;
       return fail('XML_INVALID', 'XML_INVALID', error.reason, false);
@@ -200,22 +211,40 @@ export class FiscalXmlService {
             id: documentId,
           })
           .getOneOrFail();
-        if (locked.accessKey !== doc.accessKey)
+        if (
+          locked.accessKey !== doc.accessKey ||
+          (locked.environment !== FiscalEnvironment.UNKNOWN &&
+            locked.environment !== environment)
+        )
           throw new InvalidNfeXmlError(
-            'A chave da nota mudou durante o download.',
+            'A nota mudou durante o download do XML.',
           );
         const key = this.storage.xmlKey(companyId, documentId);
         const hash = await this.storage.put(key, xml);
-        await m
-          .getRepository(FiscalDocument)
-          .update(
-            { companyId, id: documentId },
-            { xmlStorageKey: key, xmlSha256: hash, xmlAvailable: true },
-          );
+        await m.getRepository(FiscalDocument).update(
+          { companyId, id: documentId },
+          {
+            xmlStorageKey: key,
+            xmlSha256: hash,
+            xmlAvailable: true,
+            environment,
+          },
+        );
         await this.event(m, locked, 'XML_STORED', options, correlationId, {
           sha256: hash,
           bytes: xml.length,
+          environment,
         });
+        if (environment === FiscalEnvironment.HOMOLOGATION)
+          await withdrawHomologationProjection(
+            m,
+            { ...locked, environment },
+            {
+              source: options.source,
+              userId: options.userId ?? null,
+              correlationId,
+            },
+          );
         return { outcome: 'STORED' as const, error: null };
       });
     } catch (error) {

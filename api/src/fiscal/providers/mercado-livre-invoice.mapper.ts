@@ -50,9 +50,16 @@ export function mapMercadoLivreInvoice(
   else if (['rejected', 'denied', 'error', 'failed'].includes(raw))
     status = FiscalStatus.REJECTED;
   else status = FiscalStatus.PROCESSING;
+  const env = text(a.environment_type, 30)?.toLowerCase();
   return {
     externalId,
     status,
+    environment:
+      env === 'production'
+        ? 'PRODUCTION'
+        : env === 'homologation'
+          ? 'HOMOLOGATION'
+          : 'UNKNOWN',
     externalStatus: raw || null,
     transactionType:
       text(invoice.fiscal_data?.transaction_type, 40)?.toLowerCase() ?? null,

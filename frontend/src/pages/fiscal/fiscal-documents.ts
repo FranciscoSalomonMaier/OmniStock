@@ -66,6 +66,8 @@ export const eventLabel: Record<string, string> = {
   XML_STORAGE_FAILED: "Falha ao armazenar o XML",
   XML_INTEGRITY_FAILED: "XML armazenado com problema; baixado de novo",
   XML_DOWNLOADED: "XML baixado por usuário",
+  HOMOLOGATION_WITHDRAWN:
+    "Nota de homologação da SEFAZ desconsiderada (sem valor fiscal)",
 };
 
 export const sourceLabel: Record<string, string> = {
@@ -89,6 +91,7 @@ export interface FiscalDocumentView {
   externalInvoiceId: string;
   transactionType: string | null;
   status: FiscalStatus;
+  environment: "PRODUCTION" | "HOMOLOGATION" | "UNKNOWN";
   externalStatus: string | null;
   invoiceNumber: string | null;
   invoiceSeries: string | null;
@@ -189,3 +192,5 @@ export const formatDateTime = (value: string | null | undefined) =>
 /** Groups the 44-digit key in blocks of four for reading. */
 export const formatAccessKey = (key: string | null) =>
   key ? key.replace(/(\d{4})(?=\d)/g, "$1 ") : "—";
+
+export const HOMOLOGATION_LABEL = "Homologação (sem valor fiscal)";

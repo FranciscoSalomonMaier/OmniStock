@@ -86,6 +86,8 @@ export const isActionable = (c: FiscalCapability) =>
 export interface NormalizedInvoice {
   externalId: string;
   status: FiscalStatus;
+  /** SEFAZ environment reported by the provider; UNKNOWN when absent. */
+  environment: 'PRODUCTION' | 'HOMOLOGATION' | 'UNKNOWN';
   externalStatus: string | null;
   transactionType: string | null;
   number: string | null;

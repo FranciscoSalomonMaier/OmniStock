@@ -259,8 +259,8 @@ let db, httpApp;
     docs.syncOrder(companyId, orderId, RECON);
 
   const key = (d) => String(d).repeat(44);
-  const nfe = (k, protKey = k) =>
-    `<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${k}" versao="4.00"><dest><CPF>00000000000</CPF><xNome>COMPRADOR FICTICIO</xNome></dest></infNFe></NFe><protNFe versao="4.00"><infProt><chNFe>${protKey}</chNFe><cStat>100</cStat></infProt></protNFe></nfeProc>`;
+  const nfe = (k, protKey = k, tpAmb = 1) =>
+    `<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${k}" versao="4.00"><ide><tpAmb>${tpAmb}</tpAmb></ide><dest><CPF>00000000000</CPF><xNome>COMPRADOR FICTICIO</xNome></dest></infNFe></NFe><protNFe versao="4.00"><infProt><tpAmb>${tpAmb}</tpAmb><chNFe>${protKey}</chNFe><cStat>100</cStat></infProt></protNFe></nfeProc>`;
   const authorized = (id, k, seller = '900000001') => ({
     id,
     status: 'authorized',
@@ -437,6 +437,69 @@ let db, httpApp;
   ok(
     (await xml.fetchAndStore(companyA, d3, RECON)).outcome === 'NOT_AVAILABLE',
     '6. rejected invoice has no XML',
+  );
+
+  // H1. Homologation learnt from the XML withdraws the order projection.
+  const oh = await order(connA, '5000000000000009');
+  invoices.set('5000000000000009', authorized('XINV-H', key(9)));
+  const dh = (await sync(companyA, oh.id)).documentId;
+  ok(
+    (await orderRow(oh.id)).fiscal_status === 'AUTHORIZED' &&
+      (await docRow(dh)).environment === 'UNKNOWN',
+    'H1. environment not reported: projected as authorized',
+  );
+  xmls.set('XINV-H', nfe(key(9), key(9), 2));
+  x = await xml.fetchAndStore(companyA, dh, RECON);
+  const fh = (
+    await db.query('SELECT * FROM order_fiscal_data WHERE order_id=$1', [oh.id])
+  )[0];
+  ok(
+    x.outcome === 'STORED' &&
+      (await docRow(dh)).environment === 'HOMOLOGATION' &&
+      (await orderRow(oh.id)).fiscal_status === 'WAITING_MARKETPLACE' &&
+      (await orderRow(oh.id)).invoiced_at === null &&
+      fh.invoice_id === null &&
+      fh.invoice_access_key === null,
+    'H1. tpAmb=2 marks homologation and withdraws the order projection',
+  );
+  ok(
+    (
+      await db.query(
+        "SELECT 1 FROM fiscal_document_events WHERE order_id=$1 AND action='HOMOLOGATION_WITHDRAWN'",
+        [oh.id],
+      )
+    ).length === 1 &&
+      (
+        await db.query(
+          "SELECT 1 FROM order_status_history WHERE order_id=$1 AND new_fiscal_status='WAITING_MARKETPLACE' AND previous_fiscal_status='AUTHORIZED'",
+          [oh.id],
+        )
+      ).length === 1,
+    'H1. withdrawal audited in fiscal events and order history',
+  );
+  await sync(companyA, oh.id);
+  ok(
+    (await orderRow(oh.id)).fiscal_status === 'WAITING_MARKETPLACE',
+    'H1. a later query does not project the homologation invoice again',
+  );
+  // Production reported by the marketplace, homologation XML: refused.
+  const op = await order(connA, '5000000000000010');
+  invoices.set('5000000000000010', {
+    ...authorized('XINV-P', key(1)),
+    attributes: {
+      ...authorized('XINV-P', key(1)).attributes,
+      environment_type: 'production',
+    },
+  });
+  const dp = (await sync(companyA, op.id)).documentId;
+  xmls.set('XINV-P', nfe(key(1), key(1), 2));
+  x = await xml.fetchAndStore(companyA, dp, RECON);
+  ok(
+    x.error?.code === 'XML_INVALID' &&
+      (await docRow(dp)).environment === 'PRODUCTION' &&
+      (await docRow(dp)).xml_storage_key === null &&
+      (await orderRow(op.id)).fiscal_status === 'AUTHORIZED',
+    'H1. XML from another environment rejected, authorization kept',
   );
 
   // 7. Other company: document invisible.

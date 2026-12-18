@@ -21,7 +21,12 @@ import {
   FiscalDocumentEvent,
   FiscalDocumentOrder,
   FiscalDocumentOrigin,
+  FiscalEnvironment,
 } from './entities/fiscal-document.entity';
+import {
+  lockFiscalOrder,
+  withdrawHomologationProjection,
+} from './fiscal-projection';
 import { FiscalChannelSetting } from './entities/fiscal-channel-setting.entity';
 import { FiscalCredentials } from './fiscal-credentials';
 import { FiscalSyncSource, FiscalXmlScheduler } from './fiscal-sync.jobs';
@@ -195,10 +200,7 @@ export class FiscalDocumentsService {
   }
 
   private async lockOrder(m: EntityManager, order: Order) {
-    await m.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [
-      `fiscal-order:${order.companyId}`,
-      order.id,
-    ]);
+    await lockFiscalOrder(m, order.companyId, order.id);
   }
 
   private async fiscalRow(m: EntityManager, order: Order) {
@@ -412,6 +414,10 @@ export class FiscalDocumentsService {
     if (accepted) {
       Object.assign(doc, {
         status: invoice.status,
+        environment:
+          invoice.environment === 'UNKNOWN'
+            ? doc.environment
+            : (invoice.environment as FiscalEnvironment),
         externalStatus: invoice.externalStatus,
         transactionType: invoice.transactionType ?? doc.transactionType,
         invoiceNumber: invoice.number ?? doc.invoiceNumber,
@@ -469,6 +475,43 @@ export class FiscalDocumentsService {
         performedBy: options.userId ?? null,
         correlationId,
       });
+    // A homologation invoice has no fiscal value: kept, never projected, and
+    // an earlier projection from it is withdrawn.
+    if (doc.environment === FiscalEnvironment.HOMOLOGATION) {
+      await withdrawHomologationProjection(m, doc, {
+        source: options.source,
+        userId: options.userId ?? null,
+        correlationId,
+      });
+      const fresh = await m
+        .getRepository(OrderFiscalData)
+        .findOneByOrFail({ id: row.id });
+      await this.setOrderStatus(
+        m,
+        order,
+        fresh,
+        NO_INVOICE.includes(fresh.fiscalStatus)
+          ? FiscalStatus.WAITING_MARKETPLACE
+          : fresh.fiscalStatus,
+        {},
+        options,
+        correlationId,
+        null,
+      );
+      const after = await m
+        .getRepository(OrderFiscalData)
+        .findOneByOrFail({ id: row.id });
+      return {
+        outcome: 'FOUND',
+        fiscalStatus: after.fiscalStatus,
+        documentId: doc.id,
+        xmlPending:
+          doc.status === FiscalStatus.AUTHORIZED &&
+          !!doc.accessKey &&
+          !doc.xmlStorageKey,
+        error: null,
+      };
+    }
     // Only the sale invoice describes the order; other documents (returns,
     // credit notes, Full transfers) are kept but not projected.
     const isSale = !doc.transactionType || doc.transactionType === 'sale';
@@ -618,6 +661,7 @@ export class FiscalDocumentsService {
       externalInvoiceId: d.externalInvoiceId,
       transactionType: d.transactionType,
       status: d.status,
+      environment: d.environment,
       externalStatus: d.externalStatus,
       invoiceNumber: d.invoiceNumber,
       invoiceSeries: d.invoiceSeries,

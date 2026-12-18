@@ -51,6 +51,15 @@ describe('mapMercadoLivreInvoice', () => {
       FiscalStatus.CANCELED,
     );
   });
+  it('reads the SEFAZ environment, unknown when absent', () => {
+    const env = (environment_type?: string | null) =>
+      mapMercadoLivreInvoice({ id: 1, attributes: { environment_type } })
+        .environment;
+    expect(env('homologation')).toBe('HOMOLOGATION');
+    expect(env('production')).toBe('PRODUCTION');
+    expect(env(null)).toBe('UNKNOWN');
+    expect(env('other')).toBe('UNKNOWN');
+  });
   it('requires an id', () => {
     expect(() => mapMercadoLivreInvoice({ status: 'authorized' })).toThrow();
   });
