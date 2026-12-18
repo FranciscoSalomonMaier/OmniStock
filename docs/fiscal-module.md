@@ -163,3 +163,35 @@ perfil do produto não gera pendência de preparação fiscal.
 O futuro fluxo de NF-e deverá permitir um CFOP padrão da nota, aplicado aos itens,
 com revisão individual e persistência do código por item. Esse fluxo e a emissão
 não estão implementados nesta alteração. Não há migration ou remoção de dados.
+
+## FISCAL 3 e 4 — capacidades por canal e configuração fiscal por conexão
+
+### Capacidades (`api/src/fiscal/providers/`)
+
+`FiscalProvider.getCapabilities({ logisticType })` informa, para cada operação (`QUERY_INVOICE`, `DOWNLOAD_XML`, `DOWNLOAD_DANFE`, `PREPARE_FISCAL_DATA`, `REQUEST_ISSUANCE`, `IMPORT_XML`, `CANCEL_INVOICE`, `CORRECTION_LETTER`), como o canal a executa (`API`, `AUTOMATIC`, `MANUAL`, `UNSUPPORTED`), se o Omni já a implementa, a orientação ao vendedor e a página oficial usada. Só uma capacidade `API` com `implemented: true` pode virar botão funcional. Canais sem integração fiscal usam um provedor em que tudo é `UNSUPPORTED`.
+
+Mercado Livre (documentação consultada em 18/12/2026): emissão automática no Full; API de emissão para as outras logísticas (não implementada, exige aprovação); importação de XML só para `drop_off`, `xd_drop_off`, `xd_same_day` e `cross_docking`; cancelamento e carta de correção no painel; download do DANFE não documentado.
+
+### Configuração por conexão
+
+Tabela `fiscal_channel_settings` (migration `1800000001200-CreateFiscalChannelSettings.ts`, somente aditiva): uma linha por conexão de marketplace, com provedor, situação do faturador declarada pelo vendedor (`UNKNOWN`, `ENABLED`, `NOT_ENABLED`), observação, quem declarou e quando, e `version`. Não existe endpoint documentado para o Omni verificar sozinho a habilitação do faturador, por isso a situação é declarada. Nenhum certificado ou senha é armazenado.
+
+Endpoints (JWT, `X-Company-Id`, permissões novas `fiscal.channels.read` e `fiscal.channels.manage`):
+
+- `GET /api/fiscal/channels?logisticType=` — conexões da empresa com situação e capacidades.
+- `GET /api/fiscal/channels/:connectionId`
+- `PUT /api/fiscal/channels/:connectionId` — `{ invoicingStatus, notes?, expectedVersion?, reason }`. `expectedVersion` é obrigatória depois da primeira configuração; versão divergente retorna 409. Toda alteração vai para `fiscal_audit_logs`.
+- `GET /api/fiscal/marketplace-products?connectionId=&onlyIncomplete=&page=&limit=` (`fiscal.products.read`) — produtos ativos vinculados a anúncios do Mercado Livre, uma linha por produto mesmo com vários anúncios, com erros e avisos sobre NCM, origem, CSOSN (Simples/MEI), regra tributária no ML (Regime Normal), EAN e peso. Kits são avaliados pelo próprio perfil fiscal e sempre recebem aviso de classificação própria. Nada é escolhido automaticamente.
+
+Testes: `npm run test:fiscal:channels` (PostgreSQL local descartável).
+
+### Plano para aplicar a migration em produção
+
+Não executado. Só com autorização explícita.
+
+1. Confirmar que o backup diário mais recente terminou (`systemctl status omni-backup`) e rodar um backup manual logo antes: `systemctl start omni-backup`.
+2. Publicar a versão nova da API. Enquanto a migration não roda, somente as rotas novas `/fiscal/channels` e `/fiscal/marketplace-products` falham; o restante não usa a tabela nova.
+3. Rodar `./deploy/compose.sh --profile tools run --rm migrate`. A migration só cria `fiscal_channel_settings` e um índice, sem tocar dados existentes, e leva segundos.
+4. Conferir `GET /api/fiscal/channels` com um usuário administrador.
+
+Rollback: a tabela nova só contém declarações feitas depois da migration. Para voltar, reverter a versão da API e, se necessário, rodar somente o `down` desta migration (`DROP TABLE fiscal_channel_settings`), após exportar a tabela se ela já tiver linhas. Não reverter outras migrations. O backup do passo 1 cobre qualquer falha inesperada.

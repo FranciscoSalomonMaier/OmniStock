@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { CompaniesModule } from '../companies/companies.module';
 import { FiscalController } from './fiscal.controller';
+import { FiscalChannelsController } from './fiscal-channels.controller';
+import { FiscalChannelsService } from './fiscal-channels.service';
 import {
   FiscalService,
   DisabledFiscalNumberReservationService,
@@ -12,13 +14,14 @@ import { FiscalProviderRegistry } from './providers/fiscal-provider.registry';
 import { MercadoLivreFiscalProvider } from './providers/mercado-livre-fiscal.provider';
 @Module({
   imports: [CompaniesModule],
-  controllers: [FiscalController],
+  controllers: [FiscalController, FiscalChannelsController],
   providers: [
     FiscalService,
     FiscalReadinessService,
     FiscalPermissionsGuard,
     MercadoLivreFiscalProvider,
     FiscalProviderRegistry,
+    FiscalChannelsService,
     {
       provide: FiscalNumberReservationService,
       useClass: DisabledFiscalNumberReservationService,

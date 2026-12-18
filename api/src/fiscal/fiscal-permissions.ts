@@ -21,6 +21,8 @@ export const FISCAL_PERMISSIONS = [
   'fiscal.review.submit',
   'fiscal.review.approve',
   'fiscal.audit.read',
+  'fiscal.channels.read',
+  'fiscal.channels.manage',
 ] as const;
 export type FiscalPermission = (typeof FISCAL_PERMISSIONS)[number];
 export const RequireFiscalPermission = (p: FiscalPermission) =>
