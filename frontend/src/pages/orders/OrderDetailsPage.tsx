@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { useCompany } from "../../hooks/useCompany";
 import { orderService } from "../../services/order.service";
 import type { OrderDetails } from "../../types/order";
+import { fiscalStatusLabel } from "../fiscal/fiscal-documents";
+import { OrderFiscalSection } from "./OrderFiscalSection";
 import "./orders.css";
 export function OrderDetailsPage() {
   const { id = "" } = useParams(),
@@ -59,7 +61,9 @@ export function OrderDetailsPage() {
       await orderService.retryStock(id);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao tentar baixar o estoque.");
+      setError(
+        e instanceof Error ? e.message : "Falha ao tentar baixar o estoque.",
+      );
     } finally {
       setBusy(false);
     }
@@ -119,10 +123,10 @@ export function OrderDetailsPage() {
             ["PENDING_STOCK", "PENDING_PRODUCT_LINK"].includes(
               o.processingStatus,
             ) && (
-            <button disabled={busy} onClick={() => void retryStock()}>
-              Tentar baixa
-            </button>
-          )}
+              <button disabled={busy} onClick={() => void retryStock()}>
+                Tentar baixa
+              </button>
+            )}
           {canCancel && !["CANCELED", "DELIVERED"].includes(o.orderStatus) && (
             <button className="danger" onClick={() => void cancel()}>
               Cancelar
@@ -137,18 +141,18 @@ export function OrderDetailsPage() {
           <p>Pedido: {o.orderStatus}</p>
           <p>Pagamento: {o.paymentStatus}</p>
           <p>Envio: {o.shippingStatus}</p>
-          <p>Fiscal: {o.fiscalStatus}</p>
+          <p>Fiscal: {fiscalStatusLabel[o.fiscalStatus] ?? o.fiscalStatus}</p>
           <p>Processamento: {o.processingStatus}</p>
           {o.stockHandled &&
             o.orderStatus !== "CANCELED" &&
             ["PENDING_STOCK", "PENDING_PRODUCT_LINK"].includes(
               o.processingStatus,
             ) && (
-            <p className="muted">
-              Estoque não descontado. A baixa automática já foi tentada e não
-              será repetida sozinha; use "Tentar baixa" se quiser descontar.
-            </p>
-          )}
+              <p className="muted">
+                Estoque não descontado. A baixa automática já foi tentada e não
+                será repetida sozinha; use "Tentar baixa" se quiser descontar.
+              </p>
+            )}
         </section>
         <section className="order-section">
           <h2>Cliente</h2>
@@ -226,11 +230,6 @@ export function OrderDetailsPage() {
           )}
         </section>
         <section className="order-section">
-          <h2>Fiscal</h2>
-          <p>{o.fiscalStatus}</p>
-          <p>Nenhuma NF-e é emitida nesta etapa.</p>
-        </section>
-        <section className="order-section">
           <h2>Valores</h2>
           <div className="order-values">
             <span>
@@ -265,6 +264,7 @@ export function OrderDetailsPage() {
             </span>
           </div>
         </section>
+        <OrderFiscalSection orderId={o.id} onChanged={() => void load()} />
         <section className="order-section wide">
           <h2>Pendências</h2>
           {!o.issues.length ? (

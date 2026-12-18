@@ -277,3 +277,13 @@ Não executado. Esta etapa não tem migration nova: só acrescenta o índice `id
 1. Conferir que o volume `uploads` é gravável pelo usuário `node` (UID 1000) e que `MARKETPLACE_TOKEN_ENCRYPTION_KEY` está definido. Perder essa chave torna os XML ilegíveis; eles podem ser baixados de novo do marketplace enquanto ele os mantiver.
 2. Seguir o plano da FISCAL 5 (backup manual, publicar a API, rodar as migrations).
 3. Rollback: voltar a imagem da API. Os arquivos em `uploads/fiscal/` podem ficar; não são servidos por nenhuma rota antiga.
+
+## FISCAL 7 — telas fiscais
+
+Somente frontend; nenhuma rota nova na API.
+
+- **Pedido** (`/orders/:id`): a seção Fiscal mostra a situação com uma explicação simples, a conta e se o faturador está habilitado (com link para configurar), número/série, data de autorização, protocolo, chave de acesso agrupada, situação do XML, último erro de consulta e o histórico fiscal (consultas, mudanças de situação e eventos do XML). Botões: "Consultar nota no marketplace" (`fiscal.documents.sync`) e "Baixar XML" (`fiscal.documents.download_xml`), cada um só aparece com a permissão e quando o canal implementa a operação.
+- **Ações no marketplace**: emitir, DANFE, importar XML, cancelar e carta de correção aparecem só como orientação, com o modo (automático, no painel, indisponível) e o link da documentação. Não existe botão de emissão.
+- **Fiscal > Notas fiscais** (`/fiscal/documents`): lista com filtros por situação, conta, período (dias no fuso do usuário, fim inclusivo), número da nota e pedido; links para os pedidos e download do XML.
+- **Fiscal > Marketplaces** (`/fiscal/channels`): situação do faturador declarada por conta (alteração com justificativa e controle de versão), capacidades por tipo de logística e relatório de dados fiscais dos produtos anunciados no Mercado Livre.
+- O XML é baixado pela API autenticada e salvo pelo navegador; nunca há URL pública do arquivo.
