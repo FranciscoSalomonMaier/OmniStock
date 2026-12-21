@@ -13,6 +13,7 @@ const menu = [
   ['Minha conta', [['●', 'Perfil', '/profile', false], ['⌁', 'Alterar senha', '/profile/password', false]]],
 ] as const
 const menuWithIntegrations = [...menu.slice(0, -1), ['Integrações', [['⇄', 'Canais de venda', '/integrations', true], ['⇆', 'Vinculação de anúncios', '/marketplace-links', true], ['↳', 'Notificações', '/integrations/webhooks', true]]] as const, ['Fiscal', [['▧', 'Visão geral fiscal', '/fiscal', true], ['▤', 'Notas fiscais', '/fiscal/documents', true], ['⇄', 'Faturador dos marketplaces', '/fiscal/channels', true], ['▣', 'Estabelecimentos', '/fiscal/establishments', true], ['#', 'Configuração da NF-e', '/fiscal/document-settings', true], ['≋', 'Regras tributárias', '/fiscal/tax-rules', true], ['✓', 'Prontidão fiscal', '/fiscal/readiness', true], ['↳', 'Auditoria fiscal', '/fiscal/audit', true]]] as const, menu[menu.length - 1]] as const
+const adminMenu = ['Administração', [['✓', 'Acessos ao sistema', '/admin/access', false]]] as const
 const stockWriteLabels=new Set(['Nova entrada','Nova saída','Ajustar estoque'])
 
 export function DashboardLayout() {
@@ -36,7 +37,7 @@ export function DashboardLayout() {
   }, [])
   function closeAccountMenu() { if (accountMenu.current) accountMenu.current.open = false }
   const [open, setOpen] = useState(false)
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ Empresas: false, Produtos: false, Estoque: false, Pedidos: false, 'Integrações': false, 'Minha conta': false })
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ Empresas: false, Produtos: false, Estoque: false, Pedidos: false, 'Integrações': false, 'Minha conta': false, 'Administração': false })
   const { user, logout } = useAuth()
   const { companies, activeCompany, activeMembership, isLoading, pendingCompany, requestCompanySwitch, confirmCompanySwitch, cancelCompanySwitch } = useCompany()
   const navigate = useNavigate()
@@ -45,7 +46,7 @@ export function DashboardLayout() {
   return <div className="app-shell">
     <aside className={open ? 'sidebar open' : 'sidebar'} aria-label="Menu principal">
       <div className="brand sidebar-brand">OmniStock</div>
-      {menuWithIntegrations.map(([group, items]) => { 
+      {[...menuWithIntegrations, ...(user?.isPlatformAdmin ? [adminMenu] : [])].map(([group, items]) => { 
         const collapsible = group !== 'Início'; 
         const isExpanded = !collapsible || expanded[group]; 
     

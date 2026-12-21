@@ -1,4 +1,4 @@
-const escapeHtml = (value: string): string =>
+export const escapeHtml = (value: string): string =>
   value.replace(
     /[&<>'"]/g,
     (character) =>

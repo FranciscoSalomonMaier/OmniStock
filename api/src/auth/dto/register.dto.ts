@@ -1,6 +1,12 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 const trim = (value: unknown): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -24,4 +30,10 @@ export class RegisterDto {
   @IsString()
   @MinLength(8, { message: 'A senha deve ter pelo menos 8 caracteres' })
   password: string;
+
+  @ApiPropertyOptional({ description: 'Código recebido no e-mail de convite' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  inviteToken?: string;
 }

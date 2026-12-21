@@ -204,3 +204,22 @@ dependências podem ser removidos com sua própria composição; componentes per
 Arquivos de imagens são removidos somente após confirmação da transação.
 Não requer migration. Teste isolado: `PRODUCT_REMOVAL_TEST_DATABASE_URL` e
 `npm run test:products:removal` em api/, com PostgreSQL local descartável.
+
+## Controle de acesso (cadastro fechado)
+
+Antes de publicar, acrescente ao `.env.production` da VPS:
+
+```env
+REGISTRATION_MODE=approval
+PLATFORM_ADMIN_EMAILS=voce@exemplo.com,socio@exemplo.com
+```
+
+Use os e-mails com que os administradores já entram no sistema. Sem
+`REGISTRATION_MODE` vale `approval`; sem `PLATFORM_ADMIN_EMAILS` ninguém consegue
+convidar ou liberar contas. A API lê essas variáveis só ao iniciar: depois de
+mudá-las, recrie o serviço `api`.
+
+A migration `AddAccessControl1800000001500` é obrigatória para a nova API: até ela
+rodar, login e demais consultas de usuários falham. Contas existentes continuam
+liberadas; revise a lista em **Administração > Acessos ao sistema**. Se for
+desfeita, contas pendentes e bloqueadas ficam inativas (`is_active=false`).

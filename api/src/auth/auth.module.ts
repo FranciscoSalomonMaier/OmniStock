@@ -5,10 +5,17 @@ import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { AccessModule } from '../access/access.module';
 import { MailModule } from '../mail/mail.module';
 
 @Module({
-  imports: [UsersModule, MailModule, PassportModule, JwtModule.register({})],
+  imports: [
+    UsersModule,
+    MailModule,
+    AccessModule,
+    PassportModule,
+    JwtModule.register({}),
+  ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy],
 })
