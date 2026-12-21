@@ -1,4 +1,64 @@
-# Módulo fiscal — etapa 15
+# Módulo fiscal
+
+## Resumo atual (FISCAL 1 a 8, dezembro de 2026)
+
+O Omni usa o **faturador nativo do Mercado Livre**: quem emite, cancela e corrige notas é o marketplace (automaticamente no Full ou pelo painel do vendedor). O Omni **só lê**: consulta a nota de cada pedido, guarda o XML autorizado com segurança e mostra tudo nas telas de pedido e de notas. Não há certificado digital, emissão, cancelamento ou carta de correção no Omni. Shopee, Amazon e Magalu aparecem como "indisponível" até ganharem provedor próprio.
+
+Fluxo:
+
+1. Pedido importado (webhook ou sincronização). Snapshots fiscais dos itens ficam congelados assim que existe nota (FISCAL 2).
+2. A fila `fiscal-sync` consulta `GET /users/{seller}/invoices/orders/{order}`: por ação manual, pelo outbox de faturamento ou pela reconciliação periódica (só em contas com faturador declarado `ENABLED`) (FISCAL 5).
+3. A nota vira um `fiscal_documents` vinculado ao pedido; a situação nunca regride (`AUTHORIZED` só vira `CANCELED`).
+4. Nota autorizada agenda `FETCH_XML`: o XML é validado contra a chave, criptografado e guardado fora de pastas públicas (FISCAL 6).
+5. Telas: seção Fiscal do pedido, Fiscal > Notas fiscais e Fiscal > Marketplaces (FISCAL 7).
+
+Rotas novas (todas com JWT, `X-Company-Id` e permissão fiscal):
+
+| Rota | Permissão | Uso |
+|---|---|---|
+| `GET /fiscal/channels`, `GET /fiscal/channels/:connectionId` | `fiscal.channels.read` | Faturador declarado e capacidades por conta |
+| `PUT /fiscal/channels/:connectionId` | `fiscal.channels.manage` | Declarar faturador (justificativa e `expectedVersion`) |
+| `GET /fiscal/marketplace-products` | `fiscal.products.read` | Dados fiscais faltando nos produtos anunciados |
+| `GET /fiscal/documents` | `fiscal.documents.read` | Lista de notas com filtros |
+| `GET /fiscal/orders/:orderId` | `fiscal.documents.read` | Situação fiscal do pedido, documentos, eventos, capacidades |
+| `POST /fiscal/orders/:orderId/sync` | `fiscal.documents.sync` | Consulta manual (somente leitura; 1 a cada 10 s) |
+| `GET /fiscal/documents/:documentId/xml` | `fiscal.documents.download_xml` | Download autenticado do XML |
+
+Padrões das permissões novas: ADMIN, MANAGER e BILLING têm todas; SUPPORT e VIEWER só as de leitura (`*.read`); STOCKIST nenhuma. `download_xml` não é leitura, porque o XML traz dados do comprador.
+
+Variáveis de ambiente novas (todas opcionais): `FISCAL_SYNC_ENABLED` (padrão `true`), `FISCAL_SYNC_CRON` (padrão `*/15 * * * *`), `FISCAL_STORAGE_DIR` (padrão: `UPLOAD_DIR`). O XML usa a chave `MARKETPLACE_TOKEN_ENCRYPTION_KEY`, que já existe.
+
+### Testes
+
+- Unitários: `cd api && npm test` (inclui as travas de segurança em `src/fiscal/fiscal-safety.spec.ts`: o código fiscal só chama métodos de leitura do cliente do Mercado Livre, o cliente não tem escrita em notas, só consulta e XML estão implementados, logs não levam chave/XML/token e `download_xml` não é dado a papéis de leitura).
+- Integração (PostgreSQL e Redis locais descartáveis): `cd api && npm run build && TEST_DATABASE_URL=postgres://usuario:senha@localhost:5432/postgres npm run test:integration`. Roda 11 suítes, entre elas `fiscal`, `fiscal-channels`, `fiscal-documents`, `fiscal-xml` e `order-fiscal-data`. Cada suíte cria e apaga o próprio banco; hosts que não são locais são recusados.
+- CI: `.github/workflows/integration.yml` roda essas suítes em pull requests e em pushes na `Fiscal-module`, com Postgres 16 e Redis 7 como serviços. Não publica nada e não usa segredos. O workflow de deploy não foi alterado.
+- Fora da lista: `test/products/barcodes.integration.cjs` já falha na `main` ("Cadastre kits pelo cadastro específico de kits."), sem relação com o módulo fiscal.
+- O frontend não tem testes automatizados; as telas fiscais foram conferidas com Playwright e API simulada.
+
+### Plano consolidado para produção (não executado)
+
+Migrations fiscais novas, todas aditivas: `1800000001200-CreateFiscalChannelSettings`, `1800000001300-AddWaitingMarketplaceFiscalStatus` e `1800000001400-CreateFiscalDocuments`. Nenhuma roda sozinha no deploy.
+
+1. Conferir na VPS: `MARKETPLACE_TOKEN_ENCRYPTION_KEY` definida e o volume `uploads` gravável pelo usuário `node` (UID 1000).
+2. Backup manual antes: `systemctl start omni-backup` e conferir que terminou com sucesso (o backup não autoriza nada por si só).
+3. Publicar a API (merge na `main`, que dispara o deploy) e rodar `./deploy/compose.sh --profile tools run --rm migrate`.
+4. Conferir `GET /api/health`, `GET /api/fiscal/channels` e um pedido em `GET /api/fiscal/orders/:id`.
+5. Ativar aos poucos: declarar o faturador `ENABLED` em uma conta e acompanhar os eventos fiscais antes das demais. Para desligar as consultas automáticas, `FISCAL_SYNC_ENABLED=false`.
+6. Rollback: voltar a imagem anterior da API. Só se necessário, rodar os `down` de `1400`, `1300` e `1200` nessa ordem, depois de exportar `fiscal_documents`, `fiscal_document_events` e `fiscal_channel_settings`. Os arquivos em `uploads/fiscal/` podem ficar.
+
+### FISCAL 9 — homologação controlada (plano, não executado)
+
+Plano completo: [Omni — Plano de homologação controlada do módulo fiscal](https://claude.ai/artifact/NVdzakRCgNjWPizu4W8iYc). Resumo: uma conta real do Mercado Livre, só leitura, em quatro fases com autorização separada (publicar desligado; consultas manuais de 5 pedidos de referência; reconciliação automática nessa conta por 48 h; demais contas uma a uma). Consultas de acompanhamento somente leitura em [`fiscal-homologation.sql`](fiscal-homologation.sql).
+
+Ajustes feitos antes da fase 0:
+
+- **H1, ambiente da SEFAZ.** `fiscal_documents.environment` (`PRODUCTION`, `HOMOLOGATION`, `UNKNOWN`; coluna na migration `1400`, que ainda não rodou em produção) vem de `attributes.environment_type` e, quando ausente, do `tpAmb` do XML. Nota de homologação é guardada, mas nunca projeta `AUTHORIZED` no pedido. Se o pedido já tinha sido projetado (ambiente descoberto depois, pela consulta ou pelo XML), a projeção é retirada explicitamente: pedido volta a `WAITING_MARKETPLACE`, com evento `HOMOLOGATION_WITHDRAWN` e linha no histórico do pedido. XML cujo `tpAmb` contradiz o ambiente informado pelo marketplace é recusado (`XML_INVALID`). As telas mostram "Homologação (sem valor fiscal)".
+- **H2, desligar de verdade.** Com `FISCAL_SYNC_ENABLED=false`, a API remove o agendamento `scheduled-fiscal-sync` do Redis ao iniciar.
+
+---
+
+## Etapa 15 — cadastros fiscais (histórico)
 
 Implementação cadastral, sem emissão. Consulta de fontes: **15/10/2026**.
 
@@ -82,14 +142,14 @@ Swagger: `/api/docs`, tag Fiscal, DTOs e operações documentados. Listagens usa
 
 ## Permissões efetivas
 
-`fiscal.establishments.read/manage`, `fiscal.document_settings.read/manage/change_number`, `fiscal.products.read/manage`, `fiscal.tax_rules.read/manage`, `fiscal.review.submit/approve`, `fiscal.audit.read`.
+`fiscal.establishments.read/manage`, `fiscal.document_settings.read/manage/change_number`, `fiscal.products.read/manage`, `fiscal.tax_rules.read/manage`, `fiscal.review.submit/approve`, `fiscal.audit.read`, e desde as FISCAL 4 a 6: `fiscal.channels.read/manage`, `fiscal.documents.read/sync/download_xml`.
 
 | Papel | Padrão |
 |---|---|
 | ADMIN | Todas |
 | MANAGER / BILLING | Leitura e gestão, envio à revisão; sem aprovação nem alteração manual de número |
 | STOCKIST | Apenas leitura fiscal de produto |
-| SUPPORT / VIEWER | Leitura |
+| SUPPORT / VIEWER | Leitura (`*.read`); sem consulta manual nem download de XML |
 
 Overrides em `fiscal_permission_overrides` prevalecem até sobre ADMIN: negação explícita bloqueia. Não há endpoint de autoatribuição de permissões. Provisionamento deve ser feito por administração autorizada do banco, com permissão válida do catálogo e associação existente. A interface consulta o endpoint de permissões, mas a proteção é sempre repetida pelo backend. Auditoria fiscal tem leitura restrita e imutabilidade no banco.
 
@@ -163,3 +223,127 @@ perfil do produto não gera pendência de preparação fiscal.
 O futuro fluxo de NF-e deverá permitir um CFOP padrão da nota, aplicado aos itens,
 com revisão individual e persistência do código por item. Esse fluxo e a emissão
 não estão implementados nesta alteração. Não há migration ou remoção de dados.
+
+## FISCAL 3 e 4 — capacidades por canal e configuração fiscal por conexão
+
+### Capacidades (`api/src/fiscal/providers/`)
+
+`FiscalProvider.getCapabilities({ logisticType })` informa, para cada operação (`QUERY_INVOICE`, `DOWNLOAD_XML`, `DOWNLOAD_DANFE`, `PREPARE_FISCAL_DATA`, `REQUEST_ISSUANCE`, `IMPORT_XML`, `CANCEL_INVOICE`, `CORRECTION_LETTER`), como o canal a executa (`API`, `AUTOMATIC`, `MANUAL`, `UNSUPPORTED`), se o Omni já a implementa, a orientação ao vendedor e a página oficial usada. Só uma capacidade `API` com `implemented: true` pode virar botão funcional. Canais sem integração fiscal usam um provedor em que tudo é `UNSUPPORTED`.
+
+Mercado Livre (documentação consultada em 18/12/2026): emissão automática no Full; API de emissão para as outras logísticas (não implementada, exige aprovação); importação de XML só para `drop_off`, `xd_drop_off`, `xd_same_day` e `cross_docking`; cancelamento e carta de correção no painel; download do DANFE não documentado.
+
+### Configuração por conexão
+
+Tabela `fiscal_channel_settings` (migration `1800000001200-CreateFiscalChannelSettings.ts`, somente aditiva): uma linha por conexão de marketplace, com provedor, situação do faturador declarada pelo vendedor (`UNKNOWN`, `ENABLED`, `NOT_ENABLED`), observação, quem declarou e quando, e `version`. Não existe endpoint documentado para o Omni verificar sozinho a habilitação do faturador, por isso a situação é declarada. Nenhum certificado ou senha é armazenado.
+
+Endpoints (JWT, `X-Company-Id`, permissões novas `fiscal.channels.read` e `fiscal.channels.manage`):
+
+- `GET /api/fiscal/channels?logisticType=` — conexões da empresa com situação e capacidades.
+- `GET /api/fiscal/channels/:connectionId`
+- `PUT /api/fiscal/channels/:connectionId` — `{ invoicingStatus, notes?, expectedVersion?, reason }`. `expectedVersion` é obrigatória depois da primeira configuração; versão divergente retorna 409. Toda alteração vai para `fiscal_audit_logs`.
+- `GET /api/fiscal/marketplace-products?connectionId=&onlyIncomplete=&page=&limit=` (`fiscal.products.read`) — produtos ativos vinculados a anúncios do Mercado Livre, uma linha por produto mesmo com vários anúncios, com erros e avisos sobre NCM, origem, CSOSN (Simples/MEI), regra tributária no ML (Regime Normal), EAN e peso. Kits são avaliados pelo próprio perfil fiscal e sempre recebem aviso de classificação própria. Nada é escolhido automaticamente.
+
+Testes: `npm run test:fiscal:channels` (PostgreSQL local descartável).
+
+### Plano para aplicar a migration em produção
+
+Não executado. Só com autorização explícita.
+
+1. Confirmar que o backup diário mais recente terminou (`systemctl status omni-backup`) e rodar um backup manual logo antes: `systemctl start omni-backup`.
+2. Publicar a versão nova da API. Enquanto a migration não roda, somente as rotas novas `/fiscal/channels` e `/fiscal/marketplace-products` falham; o restante não usa a tabela nova.
+3. Rodar `./deploy/compose.sh --profile tools run --rm migrate`. A migration só cria `fiscal_channel_settings` e um índice, sem tocar dados existentes, e leva segundos.
+4. Conferir `GET /api/fiscal/channels` com um usuário administrador.
+
+Rollback: a tabela nova só contém declarações feitas depois da migration. Para voltar, reverter a versão da API e, se necessário, rodar somente o `down` desta migration (`DROP TABLE fiscal_channel_settings`), após exportar a tabela se ela já tiver linhas. Não reverter outras migrations. O backup do passo 1 cobre qualquer falha inesperada.
+
+## FISCAL 5 — consulta de notas no Mercado Livre (somente leitura)
+
+O Omni consulta a nota de venda de cada pedido com `GET /users/{seller_id}/invoices/orders/{order_id}` ([Gestão e Consulta de Notas Fiscais](https://developers.mercadolivre.com.br/pt_br/obtendo-nota-fiscal)). Nenhuma chamada de escrita existe: não há emissão, cancelamento, carta de correção, envio de dados fiscais nem importação de XML.
+
+### Dados
+
+Migrations aditivas:
+
+- `1800000001300-AddWaitingMarketplaceFiscalStatus`: novo status `WAITING_MARKETPLACE` (pedido sem nota; o marketplace ou o vendedor no painel precisa agir). O `down` não remove o rótulo do enum, porque o PostgreSQL não permite; ele devolve as linhas para `PENDING`.
+- `1800000001400-CreateFiscalDocuments`: `fiscal_documents` (uma linha por nota, única por empresa + provedor + id externo; chave de acesso única por empresa e validada com 44 dígitos), `fiscal_document_orders` (N:N, porque uma nota pode cobrir vários pedidos do carrinho), `fiscal_document_events` (histórico de consultas e mudanças) e as colunas `last_checked_at`, `last_error_code` e `last_error_message` em `order_fiscal_data`.
+
+`order_fiscal_data` e `orders.fiscal_status` passam a ser a projeção da nota de venda vinculada. Notas de outros tipos (devolução, crédito, remessas do Full) são guardadas, mas não alteram o pedido. O payload bruto não é armazenado; erros do marketplace são gravados sem números de CPF/CNPJ nem tokens.
+
+### Regras
+
+- `AUTHORIZED` só com status `authorized` **e** chave de acesso de 44 dígitos. Status desconhecido fica `PROCESSING`, com o valor original em `external_status`.
+- O status nunca regride: `AUTHORIZED` só pode virar `CANCELED`, e `CANCELED` é final. Respostas atrasadas ficam registradas como `REGRESSION_IGNORED`.
+- Sem nota (HTTP 404): pedido vai para `WAITING_MARKETPLACE`, se ainda não tinha nota.
+- Erros (token expirado, limite de requisições, indisponibilidade) não mudam o status; ficam em `last_error_*` e no histórico.
+- A consulta é feita fora da transação; a gravação usa lock por pedido, `INSERT ... ON CONFLICT` e `SELECT ... FOR UPDATE`, então webhook, reconciliação, outbox e consulta manual simultâneos geram um só documento e um só vínculo.
+- A reimportação do pedido não toca nesses dados (FISCAL 2).
+
+### Gatilhos
+
+- Manual: `POST /api/fiscal/orders/:orderId/sync` (`fiscal.documents.sync`; ADMIN, MANAGER e BILLING por padrão). Limite de uma consulta a cada 10 s por pedido.
+- Fila `fiscal-sync` (BullMQ), job `SYNC_ORDER` com `jobId` por pedido, 5 tentativas com backoff exponencial para erros temporários.
+- Agendamento `FISCAL_SYNC_CRON` (padrão a cada 15 min; desligável com `FISCAL_SYNC_ENABLED=false`): consome `order_billing_outbox` e reconsulta pedidos pagos dos últimos 30 dias ainda sem nota final, **somente** em conexões com o faturador declarado `ENABLED` (FISCAL 4) e não consultados nos últimos 20 min.
+- Notificações `invoices`: não tratadas nesta etapa. A documentação oficial não descreve o formato do `resource`; a reconciliação cobre o caso.
+
+### Leitura
+
+- `GET /api/fiscal/orders/:orderId` (`fiscal.documents.read`): projeção, documentos, últimos 20 eventos, conta, situação do faturador e capacidades.
+- `GET /api/fiscal/documents?status=&connectionId=&from=&to=&invoiceNumber=&orderNumber=&page=&limit=`: lista de notas com os pedidos vinculados.
+
+Testes: `npm run test:fiscal:documents` (51 verificações, PostgreSQL local descartável e cliente HTTP do Mercado Livre simulado).
+
+### Plano para produção
+
+Não executado. Mesmo procedimento da FISCAL 4: backup manual (`systemctl start omni-backup`), publicar a API, rodar `./deploy/compose.sh --profile tools run --rm migrate` (as três migrations fiscais novas são aditivas e rápidas) e conferir `GET /api/fiscal/channels`. Para ativar consultas automáticas, declare o faturador como `ENABLED` na conta. Rollback: voltar a imagem da API; se necessário, rodar só os `down` de `1800000001400` e `1800000001300`, depois de exportar `fiscal_documents` e `fiscal_document_events` caso já tenham linhas.
+
+## FISCAL 6 — XML autorizado (armazenamento e download)
+
+O Omni baixa o XML da NF-e autorizada com `GET /users/{seller_id}/invoices/documents/xml/{invoice_id}/authorized` ([Gestão e Consulta de Notas Fiscais](https://developers.mercadolivre.com.br/pt_br/obtendo-nota-fiscal)), só leitura. O DANFE continua no painel do Mercado Livre, porque a API não documenta o download dele.
+
+### Validação
+
+Antes de gravar, o XML precisa: ter até 2 MB (o limite também vale durante o download), ser UTF-8 válido, não ter `<!DOCTYPE>` nem `<!ENTITY>` (o arquivo nunca passa por um parser XML, o que evita XXE), ter `nfeProc`, `NFe` e `protNFe`, e ter o `Id="NFe…"` do `infNFe` e todos os `chNFe` iguais à chave de acesso da nota no Omni. Um XML de outra nota nunca é gravado. O status `cStat` não é usado para decidir a autorização: ela vem da consulta da FISCAL 5.
+
+### Armazenamento
+
+- Raiz: `FISCAL_STORAGE_DIR` ou, se vazio, `UPLOAD_DIR`. Em produção fica no volume `uploads`, que não é servido pelo Caddy nem pela API e já entra no backup restic.
+- Chave gerada pelo servidor: `fiscal/{companyId}/{documentId}.xml.enc`. Nenhum caminho vem do cliente, e há conferência de que o caminho resolvido fica dentro da raiz.
+- Criptografia AES-256-GCM com chave derivada por HKDF de `MARKETPLACE_TOKEN_ENCRYPTION_KEY`. A chave do arquivo entra como dado autenticado, então copiar o arquivo de uma nota para o lugar de outra falha na verificação. Sem a chave configurada, nada é gravado.
+- Escrita atômica (arquivo temporário + `rename`), arquivo `0600` e pasta `0700`. O SHA-256 do XML em texto claro fica em `xml_sha256` e é conferido a cada leitura.
+- O armazenamento é um cache da cópia do marketplace: arquivo ausente ou alterado gera `XML_INTEGRITY_FAILED` e, se a nota está autorizada, o XML é baixado de novo.
+
+### Gatilhos
+
+- Quando a consulta (FISCAL 5) encontra uma nota autorizada sem XML, a fila `fiscal-sync` recebe o job `FETCH_XML` (`jobId` por documento, 5 tentativas com backoff exponencial a partir de 1 min).
+- O agendamento periódico também procura notas autorizadas dos últimos 30 dias sem XML, em contas conectadas, com menos de 5 falhas e nenhuma falha na última hora.
+- O download pelo usuário busca o XML na hora, se ainda não estiver armazenado.
+- Falhas (XML indisponível, inválido, erro do marketplace ou do armazenamento) viram eventos `XML_*` e **nunca** mudam o status fiscal da nota ou do pedido.
+
+### Download
+
+`GET /api/fiscal/documents/:documentId/xml`, com a nova permissão `fiscal.documents.download_xml` (ADMIN, MANAGER e BILLING por padrão; VIEWER e STOCKIST não, porque o XML traz dados do comprador; pode ser liberada por usuário em `fiscal_permission_overrides`).
+
+- Documento de outra empresa: 404. Nota não autorizada: 409. Nota cancelada: o XML autorizado armazenado continua disponível.
+- Resposta `application/xml`, `Content-Disposition: attachment; filename="NFe{chave}.xml"`, `Cache-Control: no-store` e `X-Content-Type-Options: nosniff`.
+- Cada download vira evento `XML_DOWNLOADED` com o usuário. Logs e eventos guardam só ids, hash e tamanho, nunca o conteúdo do XML.
+- `GET /api/fiscal/orders/:orderId` mostra `xmlStored` em cada documento e os eventos de XML.
+
+Testes: `npm run test:fiscal:xml` (32 verificações, PostgreSQL local descartável, cliente do Mercado Livre simulado e pasta temporária), mais os testes unitários `nfe-xml.spec.ts` e `fiscal-storage.service.spec.ts`.
+
+### Plano para produção
+
+Não executado. Esta etapa não tem migration nova: só acrescenta o índice `idx_fiscal_document_events_document` à `1800000001400`, que ainda não rodou em produção. Antes de publicar:
+
+1. Conferir que o volume `uploads` é gravável pelo usuário `node` (UID 1000) e que `MARKETPLACE_TOKEN_ENCRYPTION_KEY` está definido. Perder essa chave torna os XML ilegíveis; eles podem ser baixados de novo do marketplace enquanto ele os mantiver.
+2. Seguir o plano da FISCAL 5 (backup manual, publicar a API, rodar as migrations).
+3. Rollback: voltar a imagem da API. Os arquivos em `uploads/fiscal/` podem ficar; não são servidos por nenhuma rota antiga.
+
+## FISCAL 7 — telas fiscais
+
+Somente frontend; nenhuma rota nova na API.
+
+- **Pedido** (`/orders/:id`): a seção Fiscal mostra a situação com uma explicação simples, a conta e se o faturador está habilitado (com link para configurar), número/série, data de autorização, protocolo, chave de acesso agrupada, situação do XML, último erro de consulta e o histórico fiscal (consultas, mudanças de situação e eventos do XML). Botões: "Consultar nota no marketplace" (`fiscal.documents.sync`) e "Baixar XML" (`fiscal.documents.download_xml`), cada um só aparece com a permissão e quando o canal implementa a operação.
+- **Ações no marketplace**: emitir, DANFE, importar XML, cancelar e carta de correção aparecem só como orientação, com o modo (automático, no painel, indisponível) e o link da documentação. Não existe botão de emissão.
+- **Fiscal > Notas fiscais** (`/fiscal/documents`): lista com filtros por situação, conta, período (dias no fuso do usuário, fim inclusivo), número da nota e pedido; links para os pedidos e download do XML.
+- **Fiscal > Marketplaces** (`/fiscal/channels`): situação do faturador declarada por conta (alteração com justificativa e controle de versão), capacidades por tipo de logística e relatório de dados fiscais dos produtos anunciados no Mercado Livre.
+- O XML é baixado pela API autenticada e salvo pelo navegador; nunca há URL pública do arquivo.

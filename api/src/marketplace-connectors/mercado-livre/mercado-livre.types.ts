@@ -95,3 +95,30 @@ export interface MercadoLivreShipment {
   date_last_updated?: string;
   shipping_option?: { estimated_delivery_time?: { date?: string } };
 }
+
+/** Faturador invoice (obtendo-nota-fiscal). Only fields Omni reads. */
+export interface MercadoLivreInvoice {
+  id?: string | number;
+  status?: string | null;
+  transaction_status?: string | null;
+  invoice_number?: string | number | null;
+  invoice_series?: string | number | null;
+  issued_date?: string | null;
+  pack_id?: string | number | null;
+  attributes?: {
+    invoice_key?: string | null;
+    protocol?: string | null;
+    authorization_date?: string | null;
+    cancellation_date?: string | null;
+    xml_location?: string | null;
+    status_code?: string | number | null;
+    status_description?: string | null;
+    environment_type?: string | null;
+  } | null;
+  fiscal_data?: { transaction_type?: string | null } | null;
+  items?: Array<{ external_order_id?: string | number | null }> | null;
+  errors?: Array<{
+    code?: string | number | null;
+    description?: string | null;
+  }> | null;
+}

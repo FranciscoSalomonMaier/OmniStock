@@ -1,6 +1,24 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { SalesChannelsModule } from '../sales-channels/sales-channels.module';
+import { FiscalDocumentsController } from './fiscal-documents.controller';
+import { FiscalDocumentsService } from './fiscal-documents.service';
+import {
+  FiscalCredentials,
+  MarketplaceFiscalCredentials,
+} from './fiscal-credentials';
+import {
+  FiscalSyncProcessor,
+  FiscalSyncQueueService,
+  FiscalSyncScheduleService,
+} from './fiscal-sync.processor';
+import { FISCAL_SYNC_QUEUE, FiscalXmlScheduler } from './fiscal-sync.jobs';
+import { FiscalXmlService } from './fiscal-xml.service';
+import { FiscalStorageService } from './fiscal-storage.service';
 import { CompaniesModule } from '../companies/companies.module';
 import { FiscalController } from './fiscal.controller';
+import { FiscalChannelsController } from './fiscal-channels.controller';
+import { FiscalChannelsService } from './fiscal-channels.service';
 import {
   FiscalService,
   DisabledFiscalNumberReservationService,
@@ -8,18 +26,43 @@ import {
 import { FiscalReadinessService } from './fiscal-readiness.service';
 import { FiscalPermissionsGuard } from './fiscal-permissions';
 import { FiscalNumberReservationService } from './fiscal.contracts';
+import { FiscalProviderRegistry } from './providers/fiscal-provider.registry';
+import { MercadoLivreFiscalProvider } from './providers/mercado-livre-fiscal.provider';
 @Module({
-  imports: [CompaniesModule],
-  controllers: [FiscalController],
+  imports: [
+    CompaniesModule,
+    SalesChannelsModule,
+    BullModule.registerQueue({ name: FISCAL_SYNC_QUEUE }),
+  ],
+  controllers: [
+    FiscalController,
+    FiscalChannelsController,
+    FiscalDocumentsController,
+  ],
   providers: [
     FiscalService,
     FiscalReadinessService,
     FiscalPermissionsGuard,
+    MercadoLivreFiscalProvider,
+    FiscalProviderRegistry,
+    FiscalChannelsService,
+    FiscalDocumentsService,
+    { provide: FiscalCredentials, useClass: MarketplaceFiscalCredentials },
+    FiscalSyncQueueService,
+    { provide: FiscalXmlScheduler, useExisting: FiscalSyncQueueService },
+    FiscalStorageService,
+    FiscalXmlService,
+    FiscalSyncScheduleService,
+    FiscalSyncProcessor,
     {
       provide: FiscalNumberReservationService,
       useClass: DisabledFiscalNumberReservationService,
     },
   ],
-  exports: [FiscalReadinessService, FiscalNumberReservationService],
+  exports: [
+    FiscalReadinessService,
+    FiscalNumberReservationService,
+    FiscalProviderRegistry,
+  ],
 })
 export class FiscalModule {}

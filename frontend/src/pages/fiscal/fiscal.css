@@ -212,3 +212,60 @@
     min-width: 150px;
   }
 }
+.fiscal-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+  margin: 1rem 0;
+}
+.fiscal-page label.fiscal-inline {
+  max-width: 340px;
+  margin: 0.75rem 0;
+}
+.fiscal-page label.fiscal-check {
+  flex-direction: row;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+.fiscal-page label.fiscal-check input[type="checkbox"] {
+  align-self: center;
+}
+.fiscal-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.fiscal-capabilities {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.5rem 1rem;
+  padding: 0;
+  list-style: none;
+  margin: 0.75rem 0;
+}
+.fiscal-capabilities small {
+  margin-top: 0.2rem;
+}
+.fiscal-badge.status-AUTHORIZED {
+  color: #096c3b;
+  background: #edf9f2;
+}
+.fiscal-badge.status-REJECTED,
+.fiscal-badge.status-CANCELED {
+  color: #a71919;
+  background: #fff0f0;
+}
+.fiscal-badge.status-PROCESSING {
+  color: #7a5600;
+  background: #fff7e0;
+}
+.fiscal-order-link {
+  display: block;
+}
+.fiscal-table td ul {
+  margin: 0;
+  padding-left: 1rem;
+}

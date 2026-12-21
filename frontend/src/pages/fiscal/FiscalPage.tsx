@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useCompany } from "../../hooks/useCompany";
 import { apiRequest, ApiError } from "../../services/api";
 import { ErrorDialog } from "../../components/feedback/ErrorDialog";
 import { FiscalForm } from "./FiscalForm";
+import { FiscalDocumentsPanel } from "./FiscalDocumentsPanel";
+import { FiscalChannelsPanel } from "./FiscalChannelsPanel";
 import {
   establishmentFields,
   settingFields,
@@ -16,12 +18,19 @@ import {
 import "./fiscal.css";
 const tabs = [
   ["", "Visão geral"],
+  ["documents", "Notas fiscais"],
+  ["channels", "Marketplaces"],
   ["establishments", "Estabelecimentos"],
   ["document-settings", "Configuração da NF-e"],
   ["tax-rules", "Regras tributárias"],
   ["readiness", "Prontidão"],
   ["audit", "Auditoria"],
 ];
+/** Sections with their own panels (and their own data loading). */
+const PANELS: Record<string, string> = {
+  documents: "fiscal.documents.read",
+  channels: "fiscal.channels.read",
+};
 export function FiscalPage() {
   const { activeCompany } = useCompany();
   const { pathname } = useLocation();
@@ -62,10 +71,11 @@ function FiscalContent({ section }: { section: string }) {
         ? "tax_rules"
         : "establishments";
   const can = (p: string) => permissions.includes("fiscal." + p);
-  function report(e: unknown) {
+  const report = useCallback((e: unknown) => {
     setError((e as Error).message);
     setFieldErrors(e instanceof ApiError ? e.fieldErrors : undefined);
-  }
+  }, []);
+  const onSaved = useCallback((m: string) => setMessage(m), []);
   useEffect(() => {
     let alive = true;
     async function load() {
@@ -76,7 +86,7 @@ function FiscalContent({ section }: { section: string }) {
         if (!section) {
           const o = await apiRequest<Record<string, unknown>>("/fiscal");
           if (alive) setOverview(o);
-        } else if (section !== "readiness") {
+        } else if (section !== "readiness" && !(section in PANELS)) {
           const r = await apiRequest<{
             data: FiscalRecord[];
             meta?: { total: number };
@@ -108,7 +118,7 @@ function FiscalContent({ section }: { section: string }) {
     return () => {
       alive = false;
     };
-  }, [section, page, revision]);
+  }, [section, page, revision, report]);
   async function mutate(path: string, body?: unknown, method = "POST") {
     try {
       await apiRequest(path, {
@@ -183,15 +193,22 @@ function FiscalContent({ section }: { section: string }) {
         </div>
       </header>
       <nav aria-label="Fiscal">
-        {tabs.map(([key, label]) => (
-          <Link
-            className={section === key ? "selected" : ""}
-            key={key}
-            to={`/fiscal${key ? "/" + key : ""}`}
-          >
-            {label}
-          </Link>
-        ))}
+        {tabs
+          .filter(
+            ([key]) =>
+              !(key in PANELS) ||
+              !permissions.length ||
+              permissions.includes(PANELS[key]),
+          )
+          .map(([key, label]) => (
+            <Link
+              className={section === key ? "selected" : ""}
+              key={key}
+              to={`/fiscal${key ? "/" + key : ""}`}
+            >
+              {label}
+            </Link>
+          ))}
       </nav>
       <p className="fiscal-warning">{warning}</p>
       {message && (
@@ -500,6 +517,16 @@ function FiscalContent({ section }: { section: string }) {
                 </button>
               </div>
             </>
+          )}
+          {section === "documents" && (
+            <FiscalDocumentsPanel permissions={permissions} onError={report} />
+          )}
+          {section === "channels" && (
+            <FiscalChannelsPanel
+              permissions={permissions}
+              onError={report}
+              onSaved={onSaved}
+            />
           )}
           {section === "readiness" && (
             <section className="fiscal-card">

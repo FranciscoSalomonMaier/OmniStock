@@ -6,6 +6,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MarketplaceConnectorError } from '../core/marketplace-errors';
 import type {
+  MercadoLivreInvoice,
   MercadoLivreItem,
   MercadoLivreItemSearchResponse,
   MercadoLivreOrder,
@@ -90,6 +91,63 @@ export class MercadoLivreApiClient {
       `/orders/search?${q}`,
       { token },
     );
+  }
+  /**
+   * Faturador: invoice linked to an order (read only).
+   * GET /users/{user_id}/invoices/orders/{order_id} — obtendo-nota-fiscal.
+   */
+  getOrderInvoice(token: string, sellerId: string, orderId: string) {
+    return this.request<MercadoLivreInvoice>(
+      `/users/${encodeURIComponent(sellerId)}/invoices/orders/${encodeURIComponent(orderId)}`,
+      { token },
+    );
+  }
+  /**
+   * Faturador: authorized NF-e XML (read only).
+   * GET /users/{user_id}/invoices/documents/xml/{invoice_id}/authorized.
+   * The body is read up to maxBytes; larger answers are rejected.
+   */
+  async getInvoiceXml(
+    token: string,
+    sellerId: string,
+    invoiceId: string,
+    maxBytes: number,
+  ): Promise<Buffer> {
+    const response = await this.raw(
+      `/users/${encodeURIComponent(sellerId)}/invoices/documents/xml/${encodeURIComponent(invoiceId)}/authorized`,
+      {
+        method: 'GET',
+        headers: {
+          accept: 'application/xml, text/xml',
+          authorization: `Bearer ${token}`,
+        },
+      },
+      true,
+    );
+    const tooLarge = () =>
+      new MarketplaceConnectorError(
+        'INVALID_PROVIDER_RESPONSE',
+        'O XML retornado pelo Mercado Livre excede o tamanho permitido.',
+        false,
+        response.status,
+      );
+    if (Number(response.headers.get('content-length') ?? 0) > maxBytes)
+      throw tooLarge();
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const reader = response.body?.getReader();
+    if (!reader) return Buffer.alloc(0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw tooLarge();
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks);
   }
   getOrder(token: string, id: string) {
     return this.request<MercadoLivreOrder>(

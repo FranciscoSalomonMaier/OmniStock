@@ -32,3 +32,16 @@
 @media(max-width:650px) {
   .order-filters input, .order-filters select, .order-filters > button { width: 100%; min-width: 0; flex-basis: auto; }
 }
+.order-fiscal-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
+.order-fiscal-head h2 { margin: 0 0 .4rem; }
+.order-fiscal-data { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; margin: 1rem 0; }
+.order-fiscal-data .wide { grid-column: 1 / -1; }
+.order-fiscal-data dt { font-size: .8rem; color: #5d6d62; }
+.order-fiscal-data dd { margin: .15rem 0 0; font-weight: 600; }
+.order-fiscal-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.order-fiscal-guidance { padding-left: 1.1rem; }
+.order-fiscal-guidance li { margin: .4rem 0; }
+.order-fiscal .link-button { background: none; border: 0; padding: 0; color: #237447; text-decoration: underline; cursor: pointer; font: inherit; }
+.order-issue.WARNING { border-left-color: #d99b16; }
+.order-badge.PROCESSING, .order-badge.WAITING_MARKETPLACE { color: #7a5600; background: #fff7e0; }
+.order-badge.REJECTED { color: #a71919; background: #fff0f0; }

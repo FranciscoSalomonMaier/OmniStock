@@ -548,6 +548,22 @@ export class OrderFiscalData {
   invoiceSeries: string | null;
   @Column({ name: 'issued_at', type: 'timestamptz', nullable: true })
   issuedAt: Date | null;
+  @Column({ name: 'last_checked_at', type: 'timestamptz', nullable: true })
+  lastCheckedAt: Date | null;
+  @Column({
+    name: 'last_error_code',
+    type: 'varchar',
+    length: 80,
+    nullable: true,
+  })
+  lastErrorCode: string | null;
+  @Column({
+    name: 'last_error_message',
+    type: 'varchar',
+    length: 500,
+    nullable: true,
+  })
+  lastErrorMessage: string | null;
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })

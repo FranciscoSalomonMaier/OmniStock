@@ -21,6 +21,11 @@ export const FISCAL_PERMISSIONS = [
   'fiscal.review.submit',
   'fiscal.review.approve',
   'fiscal.audit.read',
+  'fiscal.channels.read',
+  'fiscal.channels.manage',
+  'fiscal.documents.read',
+  'fiscal.documents.sync',
+  'fiscal.documents.download_xml',
 ] as const;
 export type FiscalPermission = (typeof FISCAL_PERMISSIONS)[number];
 export const RequireFiscalPermission = (p: FiscalPermission) =>
@@ -33,6 +38,7 @@ export function defaultFiscalPermission(role: string, p: FiscalPermission) {
       'fiscal.document_settings.change_number',
     ].includes(p);
   if (role === 'STOCKIST') return p === 'fiscal.products.read';
+  // The XML carries buyer data: read-only roles do not download it by default.
   return p.endsWith('.read');
 }
 @Injectable()

@@ -121,4 +121,20 @@ describe('MercadoLivreApiClient provider errors', () => {
     ).rejects.toMatchObject({ code: 'PROVIDER_TIMEOUT' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it('downloads the authorized invoice XML with GET and a size limit', async () => {
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response('<nfeProc/>'));
+    const xml = await client.getInvoiceXml('tok', '123', 'INV/1', 1000);
+    expect(xml.toString()).toBe('<nfeProc/>');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url as string).toMatch(
+      /\/users\/123\/invoices\/documents\/xml\/INV%2F1\/authorized$/,
+    );
+    expect(init?.method).toBe('GET');
+    fetchMock.mockResolvedValue(new Response('x'.repeat(1001)));
+    await expect(
+      client.getInvoiceXml('tok', '123', 'INV-1', 1000),
+    ).rejects.toMatchObject({ code: 'INVALID_PROVIDER_RESPONSE' });
+  });
 });
