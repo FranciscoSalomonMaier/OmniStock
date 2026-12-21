@@ -84,7 +84,12 @@ let db, httpApp;
     )[0];
   };
 
-  // Rollback of both FISCAL 5 migrations, then reapply.
+  // Rollback of both FISCAL 5 migrations (and any later one), then reapply.
+  const lastMigration = async () =>
+    (await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0]
+      .name;
+  while ((await lastMigration()) !== 'CreateFiscalDocuments1800000001400')
+    await db.undoLastMigration();
   await db.undoLastMigration();
   ok(
     (await db.query("SELECT to_regclass('fiscal_documents') AS t"))[0].t ===

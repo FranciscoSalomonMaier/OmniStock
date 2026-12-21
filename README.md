@@ -143,6 +143,18 @@ O limite por IP usa o throttler do NestJS. O limite adicional de três solicita�
 
 Se o SMTP falhar após o cadastro, o usuário é preservado e a API retorna uma mensagem sem detalhes técnicos, permitindo tentar o reenvio depois.
 
+## Quem pode criar conta
+
+`REGISTRATION_MODE` em `api/.env` define como novas contas entram:
+
+- `approval` (padrão): qualquer pessoa pode se cadastrar, mas a conta fica pendente e não entra até um administrador do sistema liberar.
+- `invite`: só cria conta quem recebeu um convite por e-mail.
+- `open`: cadastro público, como era antes.
+
+`PLATFORM_ADMIN_EMAILS` lista, separados por vírgula, os e-mails dos administradores do sistema. Eles veem o menu **Administração > Acessos ao sistema** (`/admin/access`), onde convidam pessoas, liberam contas pendentes e bloqueiam contas. Esse papel não tem relação com o perfil `ADMIN` de uma empresa. Com a lista vazia o cadastro continua fechado, mas ninguém consegue liberar contas.
+
+O convite vale 7 dias, uma única vez e só para o e-mail convidado. Bloquear encerra a sessão aberta da pessoa; os dados da empresa são mantidos. A migration `AddAccessControl1800000001500` mantém liberadas todas as contas já existentes.
+
 ## Qualidade
 
 ```powershell

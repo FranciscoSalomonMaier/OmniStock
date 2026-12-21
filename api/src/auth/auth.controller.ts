@@ -23,7 +23,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { User } from '../users/entities/user.entity';
-import { UsersService } from '../users/users.service';
+import { AccessService } from '../access/access.service';
 import { AuthResult, AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { LoginDto } from './dto/login.dto';
@@ -42,8 +42,14 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly config: ConfigService,
-    private readonly users: UsersService,
+    private readonly access: AccessService,
   ) {}
+
+  @Get('registration')
+  @ApiOperation({ summary: 'Informar como novas contas são criadas' })
+  registration() {
+    return { mode: this.access.mode };
+  }
 
   @Post('register')
   @Throttle({ default: { limit: 5, ttl: 900000 } })
@@ -96,7 +102,8 @@ export class AuthController {
   @ApiOkResponse({ description: 'Login realizado' })
   @ApiUnauthorizedResponse({ description: 'Credenciais inválidas' })
   @ApiForbiddenResponse({
-    description: 'Usuário inativo ou EMAIL_NOT_VERIFIED',
+    description:
+      'Usuário inativo, EMAIL_NOT_VERIFIED, ACCOUNT_PENDING_APPROVAL ou ACCOUNT_BLOCKED',
   })
   async login(
     @Body() dto: LoginDto,
@@ -133,7 +140,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   me(@CurrentUser() user: User) {
-    return this.users.toPublic(user);
+    return this.auth.toSessionUser(user);
   }
 
   private respondWithSession(result: AuthResult, response: Response) {

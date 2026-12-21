@@ -1,4 +1,5 @@
 import * as Joi from 'joi';
+import { RegistrationMode } from '../common/enums/registration-mode.enum';
 
 export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'test', 'production').required(),
@@ -41,6 +42,10 @@ export const envValidationSchema = Joi.object({
     .invalid(Joi.ref('JWT_ACCESS_SECRET')),
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
   JWT_REFRESH_MAX_AGE_MS: Joi.number().integer().positive().default(604800000),
+  REGISTRATION_MODE: Joi.string()
+    .valid(...Object.values(RegistrationMode))
+    .default(RegistrationMode.APPROVAL),
+  PLATFORM_ADMIN_EMAILS: Joi.string().allow('').default(''),
   ADMIN_INITIAL_PASSWORD: Joi.string().min(8).allow('').optional(),
   SMTP_HOST: Joi.string().required(),
   SMTP_PORT: Joi.number().port().required(),

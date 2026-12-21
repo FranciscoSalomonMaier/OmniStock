@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { AccessStatus } from '../common/enums/access-status.enum';
 import { UserRole } from '../common/enums/user-role.enum';
 import { User } from './entities/user.entity';
 
@@ -24,6 +25,7 @@ export class UsersService {
     email: string,
     passwordHash: string,
     role = UserRole.VIEWER,
+    accessStatus = AccessStatus.PENDING,
   ): Promise<User> {
     try {
       return await this.users.save(
@@ -32,6 +34,7 @@ export class UsersService {
           email: this.normalizeEmail(email),
           passwordHash,
           role,
+          accessStatus,
         }),
       );
     } catch (error: unknown) {
@@ -143,8 +146,8 @@ export class UsersService {
       .update(User)
       .set({ refreshTokenHash: digest })
       .where(
-        'id=:id AND password_hash=:passwordHash AND is_active=true AND email_verified_at IS NOT NULL',
-        { id, passwordHash },
+        'id=:id AND password_hash=:passwordHash AND is_active=true AND access_status=:approved AND email_verified_at IS NOT NULL',
+        { id, passwordHash, approved: AccessStatus.APPROVED },
       )
       .execute();
     return result.affected === 1;
@@ -160,8 +163,8 @@ export class UsersService {
       .update(User)
       .set({ refreshTokenHash: newDigest })
       .where(
-        'id=:id AND refresh_token_hash=:expectedDigest AND is_active=true',
-        { id, expectedDigest },
+        'id=:id AND refresh_token_hash=:expectedDigest AND is_active=true AND access_status=:approved',
+        { id, expectedDigest, approved: AccessStatus.APPROVED },
       )
       .execute();
     return result.affected === 1;

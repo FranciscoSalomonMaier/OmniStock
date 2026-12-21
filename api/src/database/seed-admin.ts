@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { hash } from 'bcrypt';
 import dataSource from './data-source';
 import { User } from '../users/entities/user.entity';
+import { AccessStatus } from '../common/enums/access-status.enum';
 import { UserRole } from '../common/enums/user-role.enum';
 import { Company } from '../companies/entities/company.entity';
 import { CompanyMember } from '../companies/entities/company-member.entity';
@@ -27,6 +28,7 @@ async function seedAdmin(): Promise<void> {
         email,
         passwordHash: await hash(password, 12),
         role: UserRole.ADMIN,
+        accessStatus: AccessStatus.APPROVED,
         emailVerifiedAt: new Date(),
       }),
     );

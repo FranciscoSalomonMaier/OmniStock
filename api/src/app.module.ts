@@ -8,6 +8,7 @@ import { createDatabaseConfig } from './config/database.config';
 import { envValidationSchema } from './config/env.validation';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
+import { AccessModule } from './access/access.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -46,6 +47,7 @@ import { ProductBundleComponentsModule } from './product_bundle_components/produ
     FiscalModule,
     UsersModule,
     AuthModule,
+    AccessModule,
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }]),
     CompaniesModule,
     ProductMarketplaceLinksModule,

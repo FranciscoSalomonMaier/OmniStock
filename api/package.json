@@ -37,6 +37,7 @@
     "test:integration": "bash test/run-integration.sh",
     "test:orders:fiscal": "npm run build && node test/orders/order-fiscal-data.integration.cjs",
     "test:auth:integration": "node test/auth/sessions.integration.cjs",
+    "test:access:integration": "node test/access/access.integration.cjs",
     "test:products:integration": "node test/products/barcodes.integration.cjs",
     "test:products:removal": "node test/products/removal.integration.cjs",
     "test:oauth:integration": "node test/oauth/pkce.integration.cjs"

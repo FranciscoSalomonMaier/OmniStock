@@ -8,8 +8,12 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { compare, hash } from 'bcrypt';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
+import { AccessService } from '../access/access.service';
+import { AccessStatus } from '../common/enums/access-status.enum';
+import { RegistrationMode } from '../common/enums/registration-mode.enum';
 import { UserRole } from '../common/enums/user-role.enum';
 import { MailService } from '../mail/mail.service';
+import { User } from '../users/entities/user.entity';
 import { PublicUser, UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -18,14 +22,15 @@ interface RefreshPayload {
   sub: string;
   type: 'refresh';
 }
+export type SessionUser = PublicUser & { isPlatformAdmin: boolean };
 export interface AuthResult {
-  user: PublicUser;
+  user: SessionUser;
   accessToken: string;
   refreshToken: string;
 }
 export interface RegistrationResult {
   message: string;
-  requiresEmailVerification: true;
+  requiresEmailVerification: boolean;
   email: string;
 }
 const RESEND_MESSAGE =
@@ -41,14 +46,38 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly mail: MailService,
+    private readonly access: AccessService,
   ) {}
 
   async register(dto: RegisterDto): Promise<RegistrationResult> {
+    if (dto.inviteToken) {
+      const invited = await this.access.registerInvited(
+        dto.inviteToken,
+        dto.name,
+        dto.email,
+        await hash(dto.password, 12),
+      );
+      return {
+        message: 'Conta criada. Você já pode entrar.',
+        requiresEmailVerification: false,
+        email: invited.email,
+      };
+    }
+    if (
+      this.access.mode === RegistrationMode.INVITE &&
+      !this.access.isPlatformAdmin(dto.email)
+    )
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'REGISTRATION_CLOSED',
+        message: 'Novas contas são criadas somente por convite.',
+      });
     const user = await this.users.create(
       dto.name,
       dto.email,
       await hash(dto.password, 12),
       UserRole.VIEWER,
+      this.access.initialStatus(),
     );
     try {
       await this.createAndSendVerification(user);
@@ -75,6 +104,25 @@ export class AuthService {
         statusCode: 403,
         code: 'EMAIL_NOT_VERIFIED',
         message: 'Confirme seu endereço de e-mail antes de entrar.',
+      });
+    // The address is verified at this point, so the list can be trusted.
+    if (
+      user.accessStatus !== AccessStatus.APPROVED &&
+      this.access.isPlatformAdmin(user.email)
+    )
+      await this.access.approvePlatformAdmin(user);
+    if (user.accessStatus === AccessStatus.PENDING)
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'ACCOUNT_PENDING_APPROVAL',
+        message:
+          'Sua conta está aguardando aprovação. Avisaremos por e-mail quando o acesso for liberado.',
+      });
+    if (user.accessStatus !== AccessStatus.APPROVED)
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'ACCOUNT_BLOCKED',
+        message: 'O acesso desta conta foi bloqueado.',
       });
     return this.issueSession(user);
   }
@@ -149,6 +197,16 @@ export class AuthService {
       throw new UnauthorizedException(
         'O link de confirmação é inválido ou expirou.',
       );
+    if (
+      user.accessStatus === AccessStatus.PENDING &&
+      !this.access.isPlatformAdmin(user.email)
+    ) {
+      await this.access.notifyPending(user);
+      return {
+        message:
+          'E-mail confirmado. Sua conta agora aguarda aprovação; avisaremos por e-mail quando o acesso for liberado.',
+      };
+    }
     return {
       message:
         'E-mail confirmado com sucesso. Você já pode entrar no OmniStock.',
@@ -185,6 +243,8 @@ export class AuthService {
       )
         throw new Error('invalid session');
       if (!user.isActive) throw new ForbiddenException('Usuário inativo');
+      if (user.accessStatus !== AccessStatus.APPROVED)
+        throw new Error('access not approved');
       return await this.issueSession(user, this.hashToken(refreshToken));
     } catch (error) {
       if (error instanceof ForbiddenException) throw error;
@@ -207,6 +267,13 @@ export class AuthService {
     } catch {
       return;
     }
+  }
+
+  toSessionUser(user: User): SessionUser {
+    return {
+      ...this.users.toPublic(user),
+      isPlatformAdmin: this.access.isPlatformAdmin(user.email),
+    };
   }
 
   private async performResend(email: string): Promise<void> {
@@ -301,6 +368,6 @@ export class AuthService {
             digest,
           );
     if (!persisted) throw new UnauthorizedException('Sessão expirada');
-    return { user: this.users.toPublic(user), accessToken, refreshToken };
+    return { user: this.toSessionUser(user), accessToken, refreshToken };
   }
 }

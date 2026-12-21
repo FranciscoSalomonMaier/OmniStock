@@ -5,6 +5,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { AccessStatus } from '../../common/enums/access-status.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 
 @Entity('users')
@@ -26,6 +27,14 @@ export class User {
 
   @Column({ name: 'is_active', default: true })
   isActive: boolean;
+
+  @Column({
+    name: 'access_status',
+    type: 'varchar',
+    length: 16,
+    default: AccessStatus.PENDING,
+  })
+  accessStatus: AccessStatus;
 
   @Column({
     name: 'refresh_token_hash',

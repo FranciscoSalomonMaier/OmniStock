@@ -3,6 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { hash } from 'bcrypt';
 import { createHash } from 'crypto';
+import { AccessService } from '../access/access.service';
+import { AccessStatus } from '../common/enums/access-status.enum';
+import { RegistrationMode } from '../common/enums/registration-mode.enum';
 import { UserRole } from '../common/enums/user-role.enum';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
@@ -29,12 +32,21 @@ describe('AuthService', () => {
     >
   >;
   let jwt: jest.Mocked<Pick<JwtService, 'signAsync' | 'verifyAsync'>>;
+  let access: {
+    mode: RegistrationMode;
+    isPlatformAdmin: jest.Mock;
+    initialStatus: jest.Mock;
+    registerInvited: jest.Mock;
+    approvePlatformAdmin: jest.Mock;
+    notifyPending: jest.Mock;
+  };
   const baseUser = {
     id: '72bdd298-e880-43aa-a504-f640513ac6bd',
     name: 'Francisco',
     email: 'francisco@example.com',
     role: UserRole.VIEWER,
     isActive: true,
+    accessStatus: AccessStatus.APPROVED,
     createdAt: new Date(),
     updatedAt: new Date(),
     passwordHash: '',
@@ -87,11 +99,22 @@ describe('AuthService', () => {
       ),
     } as unknown as ConfigService;
     const mail = { sendEmailVerification: jest.fn() } as unknown as MailService;
+    access = {
+      mode: RegistrationMode.APPROVAL,
+      isPlatformAdmin: jest.fn().mockReturnValue(false),
+      initialStatus: jest.fn().mockReturnValue(AccessStatus.PENDING),
+      registerInvited: jest.fn(),
+      approvePlatformAdmin: jest.fn((user: User) => {
+        user.accessStatus = AccessStatus.APPROVED;
+      }),
+      notifyPending: jest.fn(),
+    };
     service = new AuthService(
       users as unknown as UsersService,
       jwt as unknown as JwtService,
       config,
       mail,
+      access as unknown as AccessService,
     );
   });
 
@@ -107,6 +130,7 @@ describe('AuthService', () => {
       'FRANCISCO@example.com ',
       expect.any(String),
       UserRole.VIEWER,
+      AccessStatus.PENDING,
     );
     expect(result).toMatchObject({
       requiresEmailVerification: true,
@@ -214,5 +238,73 @@ describe('AuthService', () => {
     await expect(service.refresh(token)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  describe('controle de acesso', () => {
+    const credentials = { email: baseUser.email, password: 'SenhaSegura123' };
+    const withStatus = async (accessStatus: AccessStatus) =>
+      users.findByEmailWithSecrets.mockResolvedValue({
+        ...baseUser,
+        accessStatus,
+        passwordHash: await hash(credentials.password, 4),
+      });
+
+    it.each([
+      [AccessStatus.PENDING, 'ACCOUNT_PENDING_APPROVAL'],
+      [AccessStatus.BLOCKED, 'ACCOUNT_BLOCKED'],
+    ])('recusa login de conta %s', async (status, code) => {
+      await withStatus(status);
+      await expect(service.login(credentials)).rejects.toMatchObject({
+        response: { code },
+      });
+      expect(users.startRefreshSession).not.toHaveBeenCalled();
+    });
+
+    it('não revela a situação da conta com senha errada', async () => {
+      await withStatus(AccessStatus.PENDING);
+      await expect(
+        service.login({ ...credentials, password: 'SenhaIncorreta' }),
+      ).rejects.toThrow(new UnauthorizedException('Credenciais inválidas'));
+    });
+
+    it('libera o administrador listado mesmo pendente', async () => {
+      await withStatus(AccessStatus.PENDING);
+      access.isPlatformAdmin.mockReturnValue(true);
+      await expect(service.login(credentials)).resolves.toMatchObject({
+        user: { isPlatformAdmin: true },
+      });
+    });
+
+    it('recusa cadastro sem convite no modo invite', async () => {
+      access.mode = RegistrationMode.INVITE;
+      await expect(
+        service.register({ name: 'Intruso', ...credentials }),
+      ).rejects.toMatchObject({ response: { code: 'REGISTRATION_CLOSED' } });
+      expect(users.create).not.toHaveBeenCalled();
+    });
+
+    it('cadastra convidado sem pedir confirmação de e-mail', async () => {
+      access.mode = RegistrationMode.INVITE;
+      access.registerInvited.mockResolvedValue(baseUser);
+      await expect(
+        service.register({
+          name: 'Convidado',
+          ...credentials,
+          inviteToken: 'token',
+        }),
+      ).resolves.toMatchObject({ requiresEmailVerification: false });
+      expect(users.create).not.toHaveBeenCalled();
+    });
+
+    it('recusa refresh de conta bloqueada', async () => {
+      const token = 'refresh';
+      jwt.verifyAsync.mockResolvedValue({ sub: baseUser.id, type: 'refresh' });
+      users.findByIdWithRefreshToken.mockResolvedValue({
+        ...baseUser,
+        accessStatus: AccessStatus.BLOCKED,
+        refreshTokenHash: createHash('sha256').update(token).digest('hex'),
+      });
+      await expect(service.refresh(token)).rejects.toThrow('Sessão expirada');
+    });
   });
 });

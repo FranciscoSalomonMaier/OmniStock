@@ -5,6 +5,7 @@ import { ProtectedRoute } from "../components/auth/ProtectedRoute";
 import { CompanyRequiredRoute } from "../components/company/CompanyRequiredRoute";
 import { AuthLayout } from "../layouts/AuthLayout";
 import { DashboardLayout } from "../layouts/DashboardLayout";
+import { AccessPage } from "../pages/admin/AccessPage";
 import { ForgotPasswordPage } from "../pages/auth/ForgotPasswordPage";
 import { LoginPage } from "../pages/auth/LoginPage";
 import { RegisterPage } from "../pages/auth/RegisterPage";
@@ -61,6 +62,7 @@ export function AppRoutes() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/companies" element={<CompaniesPage />} />
           <Route path="/companies/new" element={<NewCompanyPage />} />
+          <Route path="/admin/access" element={<AccessPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/profile/password" element={<ChangePasswordPage />} />
           <Route element={<CompanyRequiredRoute />}>
