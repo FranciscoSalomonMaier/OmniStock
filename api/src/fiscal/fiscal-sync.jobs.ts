@@ -3,6 +3,8 @@ export enum FiscalSyncSource {
   MANUAL = 'MANUAL',
   RECONCILIATION = 'RECONCILIATION',
   BILLING_OUTBOX = 'BILLING_OUTBOX',
+  /** One-off lookup of old orders (database/backfill-old-invoices). */
+  BACKFILL = 'BACKFILL',
 }
 export interface SyncOrderInvoiceJob {
   companyId: string;
