@@ -4,10 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { SalesChannelCode } from '../sales-channels/enums/sales-channel.enums';
-import {
-  ChannelInvoicingStatus,
-  FiscalChannelSetting,
-} from './entities/fiscal-channel-setting.entity';
+import { effectiveInvoicingStatus } from './fiscal-invoicing-default';
+import { FiscalChannelSetting } from './entities/fiscal-channel-setting.entity';
 import { FiscalEstablishment } from './entities/fiscal.entity';
 import {
   MarketplaceProductsQueryDto,
@@ -50,6 +48,7 @@ export class FiscalChannelsService {
     logisticType: string | null,
   ) {
     const provider = this.providers.get(c.channelCode);
+    const effective = effectiveInvoicingStatus(provider, s?.invoicingStatus);
     return {
       connectionId: c.id,
       displayName: c.displayName,
@@ -57,7 +56,8 @@ export class FiscalChannelsService {
       connectionStatus: c.status,
       channelCode: c.channelCode,
       provider: provider.name,
-      invoicingStatus: s?.invoicingStatus ?? ChannelInvoicingStatus.UNKNOWN,
+      invoicingStatus: effective.status,
+      invoicingStatusSource: effective.source,
       notes: s?.notes ?? null,
       declaredAt: s?.declaredAt ?? null,
       declaredBy: s?.declaredBy ?? null,

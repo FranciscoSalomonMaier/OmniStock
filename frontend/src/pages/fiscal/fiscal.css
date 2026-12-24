@@ -269,3 +269,16 @@
   margin: 0;
   padding-left: 1rem;
 }
+
+.fiscal-autolookup {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid #d8e3dc;
+  border-radius: 10px;
+  background: #f6faf7;
+}
+.fiscal-autolookup button {
+  justify-self: start;
+}

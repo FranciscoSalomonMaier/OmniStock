@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { SalesChannelCode } from '../../sales-channels/enums/sales-channel.enums';
-import type { FiscalProvider } from './fiscal-provider.contracts';
+import {
+  FiscalOperation,
+  type FiscalProvider,
+} from './fiscal-provider.contracts';
 import { MercadoLivreFiscalProvider } from './mercado-livre-fiscal.provider';
 import { UnsupportedFiscalProvider } from './unsupported-fiscal.provider';
 
@@ -21,5 +24,16 @@ export class FiscalProviderRegistry {
   /** Channels without a fiscal integration get an all-unsupported provider. */
   get(code: SalesChannelCode | null | undefined): FiscalProvider {
     return (code && this.providers.get(code)) || this.fallback;
+  }
+  /** Channels whose invoice lookup is implemented (biller on by default). */
+  invoiceQueryChannels(): SalesChannelCode[] {
+    return [...this.providers.values()]
+      .filter(
+        (p) =>
+          p.getCapabilities({ logisticType: null })[
+            FiscalOperation.QUERY_INVOICE
+          ].implemented,
+      )
+      .map((p) => p.channelCode as SalesChannelCode);
   }
 }

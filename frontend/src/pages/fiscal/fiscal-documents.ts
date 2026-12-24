@@ -131,6 +131,7 @@ export interface OrderFiscalView {
     channelCode: string;
     provider: string;
     invoicingStatus: string;
+    invoicingStatusSource?: "DECLARED" | "DEFAULT";
   } | null;
   logisticType: string | null;
   capabilities: Record<string, FiscalCapability>;

@@ -98,6 +98,34 @@ describe('MercadoLivreApiClient provider errors', () => {
       retryable: false,
     });
   });
+  it('explains a missing app permission (PolicyAgent 403)', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
+          blocked_by: 'PolicyAgent',
+          message: 'At least one policy returned UNAUTHORIZED.',
+          status: 403,
+        }),
+        { status: 403 },
+      ),
+    );
+    try {
+      await client.getCurrentUser('private-token');
+      throw new Error('Expected rejection');
+    } catch (error) {
+      expect(error).toMatchObject({
+        code: 'PERMISSION_DENIED',
+        providerStatus: 403,
+        retryable: false,
+      });
+      const message = (error as Error).message;
+      expect(message).toContain('Faturamento');
+      expect(message).toContain('reconecte a conta');
+      expect(message).toContain('At least one policy returned UNAUTHORIZED.');
+      expect(message).not.toContain('private-token');
+    }
+  });
   it('delegates 429 retries to the durable webhook worker and preserves Retry-After', async () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ error: 'rate_limit' }), {

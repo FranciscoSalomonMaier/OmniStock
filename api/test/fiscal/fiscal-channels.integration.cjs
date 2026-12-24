@@ -391,10 +391,16 @@ let db, httpApp;
   const mlView = list.find((c) => c.connectionId === mlA.id),
     shopeeView = list.find((c) => c.connectionId === shopeeA.id);
   ok(
-    mlView.invoicingStatus === 'UNKNOWN' &&
+    mlView.invoicingStatus === 'ENABLED' &&
+      mlView.invoicingStatusSource === 'DEFAULT' &&
       mlView.provider === 'MERCADO_LIVRE_FATURADOR' &&
       mlView.capabilities.REQUEST_ISSUANCE.mode === 'AUTOMATIC',
-    'Mercado Livre defaults to unknown status and Full capabilities',
+    'Mercado Livre defaults to lookup on (DEFAULT) and Full capabilities',
+  );
+  ok(
+    shopeeView.invoicingStatus === 'UNKNOWN' &&
+      shopeeView.invoicingStatusSource === 'DEFAULT',
+    'channel without invoice lookup stays UNKNOWN',
   );
   ok(
     Object.values(shopeeView.capabilities).every(

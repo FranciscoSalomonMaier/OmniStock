@@ -721,21 +721,41 @@ let db, httpApp;
   checks++;
   console.log('PASS 8. fiscal view of another company is hidden');
 
-  // 4. Reconciliation only for connections with the Faturador declared enabled.
+  // 4. Reconciliation: on by default on Mercado Livre, off when turned off,
+  // never on channels without invoice lookup.
   const due = async () =>
     (await docs.reconciliationCandidates(100)).map((x) => x.orderId);
   const w1 = await order(connA, '4000000000000081');
+  const s2 = await order(connShopee, 'SHOP-2');
+  let dueNow = await due();
   ok(
-    !(await due()).includes(w1.id),
-    '4. no reconciliation while the Faturador is not declared enabled',
+    dueNow.includes(w1.id) && !dueNow.includes(s2.id),
+    '4. Mercado Livre without a declaration is looked up by default; Shopee is not',
   );
-  await create('fiscal_channel_settings', {
+  const setting = await create('fiscal_channel_settings', {
     company_id: companyA,
     sales_channel_connection_id: connA.id,
     provider: 'MERCADO_LIVRE_FATURADOR',
-    invoicing_status: 'ENABLED',
+    invoicing_status: 'NOT_ENABLED',
   });
-  const list = await due();
+  ok(
+    !(await due()).includes(w1.id),
+    '4. no reconciliation once the account is turned off',
+  );
+  await db.query(
+    `UPDATE fiscal_channel_settings SET invoicing_status='UNKNOWN' WHERE id=$1`,
+    [setting.id],
+  );
+  ok(
+    (await due()).includes(w1.id),
+    '4. an UNKNOWN declaration falls back to the default (on)',
+  );
+  await db.query(
+    `UPDATE fiscal_channel_settings SET invoicing_status='ENABLED' WHERE id=$1`,
+    [setting.id],
+  );
+  dueNow = await due();
+  const list = dueNow;
   ok(
     list.includes(w1.id) && !list.includes(o1.id) && !list.includes(p1.id),
     '4. reconciliation picks open orders and skips final ones',

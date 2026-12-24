@@ -369,12 +369,13 @@ export class MercadoLivreApiClient {
     } catch {
       // HTML or an empty error body must preserve the HTTP classification.
     }
+    const message =
+      fallback.code === 'PERMISSION_DENIED'
+        ? `${fallback.message}${details ? ` (Mercado Livre HTTP 403: ${details})` : ''}`
+        : `Mercado Livre (HTTP ${response.status}): ${details || fallback.message}`;
     return new MarketplaceConnectorError(
       fallback.code,
-      `Mercado Livre (HTTP ${response.status}): ${details || fallback.message}`.slice(
-        0,
-        500,
-      ),
+      message.slice(0, 500),
       fallback.retryable,
       response.status,
       response.headers.get('x-request-id'),
@@ -398,6 +399,14 @@ export class MercadoLivreApiClient {
         'A conta do Mercado Livre precisa ser reconectada.',
         false,
         401,
+      );
+    if (response.status === 403)
+      return new MarketplaceConnectorError(
+        'PERMISSION_DENIED',
+        'O Mercado Livre negou acesso a este recurso. Normalmente falta uma permissão do aplicativo do Omni no DevCenter (para notas fiscais, a permissão Faturamento); depois de habilitar, reconecte a conta.',
+        false,
+        403,
+        response.headers.get('x-request-id'),
       );
     if (response.status === 404)
       return new MarketplaceConnectorError(
