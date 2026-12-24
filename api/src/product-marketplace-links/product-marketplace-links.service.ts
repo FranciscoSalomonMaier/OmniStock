@@ -15,11 +15,19 @@ import {
   Repository,
 } from 'typeorm';
 import { MarketplaceListing } from '../marketplace-connectors/mercado-livre/entities/marketplace-listing.entity';
+import {
+  ListingRefreshResult,
+  MercadoLivreListingRefreshService,
+} from '../marketplace-connectors/mercado-livre/mercado-livre-listing-refresh.service';
+import { MarketplaceConnectorError } from '../marketplace-connectors/core/marketplace-errors';
 import { Product } from '../products/entities/product.entity';
 import { ProductStatus } from '../products/enums/product.enums';
 import { SalesChannelConnection } from '../sales-channels/entities/sales-channel-connection.entity';
 import { SalesChannel } from '../sales-channels/entities/sales-channel.entity';
-import { SalesChannelConnectionStatus } from '../sales-channels/enums/sales-channel.enums';
+import {
+  SalesChannelCode,
+  SalesChannelConnectionStatus,
+} from '../sales-channels/enums/sales-channel.enums';
 import {
   BulkProductMarketplaceLinksDto,
   CreateProductMarketplaceLinkDto,
@@ -36,6 +44,10 @@ import {
   ProductMarketplaceLinkValidationStatus,
   ProductMarketplaceMatchedByField,
 } from './enums/product-marketplace-link.enums';
+import {
+  listingStatusMessage,
+  refreshFailureMessage,
+} from './link-validation-messages';
 import { MarketplaceLinkSuggestionService } from './marketplace-link-suggestion.service';
 
 type LinkOrigin = {
@@ -58,6 +70,7 @@ export class ProductMarketplaceLinksService {
     private readonly listings: Repository<MarketplaceListing>,
     @InjectRepository(Product) private readonly products: Repository<Product>,
     private readonly suggestions: MarketplaceLinkSuggestionService,
+    private readonly listingRefresh: MercadoLivreListingRefreshService,
   ) {}
 
   create(
@@ -206,6 +219,15 @@ export class ProductMarketplaceLinksService {
   ) {
     this.key(idempotencyKey);
     const hash = this.hash({ action: 'validate', id });
+    const previous = await this.replay(
+      this.db.manager,
+      companyId,
+      idempotencyKey,
+      hash,
+    );
+    if (previous) return previous;
+    // Before the transaction, so no row stays locked while the channel answers.
+    const refresh = await this.refreshListing(companyId, id);
     return this.db
       .transaction(async (m) => {
         const replay = await this.replay(m, companyId, idempotencyKey, hash);
@@ -231,15 +253,33 @@ export class ProductMarketplaceLinksService {
           status = ProductMarketplaceLinkValidationStatus.INVALID;
           messages.push('A conexão do canal não está ativa.');
         }
-        if (['closed', 'deleted'].includes(link.listing.status.toLowerCase())) {
+        if (refresh instanceof MarketplaceConnectorError) {
+          if (status === ProductMarketplaceLinkValidationStatus.VALID)
+            status = ProductMarketplaceLinkValidationStatus.WARNING;
+          messages.push(
+            refreshFailureMessage(refresh.code, link.listing.lastSyncedAt),
+          );
+        }
+        const listingStatus = link.listing.status.toLowerCase();
+        if (refresh && 'found' in refresh && !refresh.found) {
+          status = ProductMarketplaceLinkValidationStatus.INVALID;
+          messages.push(
+            'O anúncio não foi encontrado nesta conta do Mercado Livre.',
+          );
+        } else if (['closed', 'deleted'].includes(listingStatus)) {
           status = ProductMarketplaceLinkValidationStatus.INVALID;
           messages.push('O anúncio não está mais disponível no canal.');
         } else if (
-          link.listing.status.toLowerCase() !== 'active' &&
-          status === ProductMarketplaceLinkValidationStatus.VALID
+          listingStatus !== 'active' &&
+          status !== ProductMarketplaceLinkValidationStatus.INVALID
         ) {
           status = ProductMarketplaceLinkValidationStatus.WARNING;
-          messages.push(`O anúncio está com status ${link.listing.status}.`);
+          messages.push(
+            listingStatusMessage(
+              listingStatus,
+              refresh && 'subStatus' in refresh ? refresh.subStatus : [],
+            ),
+          );
         }
         const created = await m
           .getRepository(ProductMarketplaceLinkAudit)
@@ -287,6 +327,38 @@ export class ProductMarketplaceLinksService {
       .catch((error: unknown) =>
         this.idempotencyRace(error, companyId, idempotencyKey, hash),
       );
+  }
+
+  /**
+   * Brings the listing up to date before it is validated. Returns null when
+   * there is nothing to query, and the error when the channel did not answer.
+   */
+  private async refreshListing(
+    companyId: string,
+    id: string,
+  ): Promise<ListingRefreshResult | MarketplaceConnectorError | null> {
+    const link = await this.linkQuery(this.links, companyId)
+      .andWhere('link.id = :id', { id })
+      .getOne();
+    if (!link) throw new NotFoundException('Vínculo não encontrado.');
+    const { connection, channel } = link.listing;
+    if (
+      channel.code !== SalesChannelCode.MERCADO_LIVRE ||
+      connection.status !== SalesChannelConnectionStatus.CONNECTED
+    )
+      return null;
+    try {
+      return await this.listingRefresh.refresh(connection, link.listing);
+    } catch (error) {
+      if (!(error instanceof MarketplaceConnectorError)) throw error;
+      this.logger.warn({
+        event: 'marketplace_link.validation.refresh_failed',
+        companyId,
+        linkId: id,
+        code: error.code,
+      });
+      return error;
+    }
   }
 
   async list(companyId: string, q: ListProductMarketplaceLinksDto) {
