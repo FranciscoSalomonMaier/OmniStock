@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, HttpException, Logger } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
 import type { Request, Response } from 'express';
+import { WebhookRejectedException } from './webhook-rejected.exception';
 @Catch()
 export class WebhookPublicExceptionFilter extends BaseExceptionFilter {
   private log = new Logger(WebhookPublicExceptionFilter.name);
@@ -32,7 +33,13 @@ export class WebhookPublicExceptionFilter extends BaseExceptionFilter {
       501: 'Marketplace não suportado.',
       503: 'Notificações temporariamente indisponíveis.',
     };
-    this.log.warn({ event: 'webhook.rejected', status });
+    this.log.warn({
+      event: 'webhook.rejected',
+      status,
+      ...(exception instanceof WebhookRejectedException
+        ? { reason: exception.reason, ...exception.details }
+        : {}),
+    });
     host
       .switchToHttp()
       .getResponse<Response>()

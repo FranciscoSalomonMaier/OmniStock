@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- async adapter contract; this provider performs local validation only */
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   MarketplaceWebhookAdapter,
@@ -7,8 +7,12 @@ import {
   MarketplaceWebhookEventType as Type,
   NormalizedMarketplaceWebhook,
 } from './webhook.contracts';
+import {
+  WebhookRejectedException,
+  WebhookRejectionReason,
+} from './webhook-rejected.exception';
 import { SalesChannelCode } from '../../sales-channels/enums/sales-channel.enums';
-const allowed = new Set([
+const KNOWN_FIELDS = new Set([
   '_id',
   'resource',
   'topic',
@@ -18,16 +22,33 @@ const allowed = new Set([
   'sent',
   'received',
 ]);
-function id(value: unknown): string {
-  if (typeof value === 'number' && (!Number.isSafeInteger(value) || value <= 0))
-    throw new BadRequestException('Notificação inválida.');
-  if (
-    !['string', 'number'].includes(typeof value) ||
-    !/^\d{1,30}$/.test(String(value))
-  )
-    throw new BadRequestException('Notificação inválida.');
-  return String(value);
+const TOPIC_PATTERN = /^[a-zA-Z0-9_.-]{1,80}$/;
+const MAX_LOGGED_FIELDS = 20;
+
+function toId(value: unknown): string | null {
+  if (typeof value === 'number')
+    return Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+  return typeof value === 'string' && /^\d{1,30}$/.test(value) ? value : null;
 }
+/** Field names only, never their values, so they can be logged. */
+function safeFieldNames(names: string[]): string[] {
+  return names
+    .slice(0, MAX_LOGGED_FIELDS)
+    .map((name) => (/^[a-zA-Z0-9_.-]{1,40}$/.test(name) ? name : '(inválido)'));
+}
+function isIsoDate(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+type ParsedNotification = Record<string, unknown> & {
+  application_id: string;
+  user_id: string;
+  topic: string;
+  resource: string;
+};
 @Injectable()
 export class MercadoLivreWebhookAdapter implements MarketplaceWebhookAdapter {
   constructor(private config: ConfigService) {}
@@ -38,50 +59,67 @@ export class MercadoLivreWebhookAdapter implements MarketplaceWebhookAdapter {
       mechanism: 'APPLICATION_AND_AUTHENTICATED_RESOURCE' as const,
     };
   }
-  private parse(value: unknown) {
+  /**
+   * Mercado Livre adds fields to its notifications (e.g. `actions`), so unknown
+   * ones are dropped instead of rejecting the notification: a 400 makes it
+   * retry and eventually disable the topic. They are never stored or used.
+   */
+  private parse(value: unknown): ParsedNotification {
     if (!value || typeof value !== 'object' || Array.isArray(value))
-      throw new BadRequestException('Notificação inválida.');
+      throw new WebhookRejectedException('INVALID_BODY');
     const p = value as Record<string, unknown>;
+    const applicationId = toId(p.application_id);
+    const reject = (reason: WebhookRejectionReason) =>
+      new WebhookRejectedException(reason, {
+        ...(typeof p.topic === 'string' && TOPIC_PATTERN.test(p.topic)
+          ? { topic: p.topic }
+          : {}),
+        ...(applicationId ? { applicationId } : {}),
+        fields: safeFieldNames(Object.keys(p)),
+      });
+    if (!applicationId) throw reject('INVALID_APPLICATION_ID');
+    if (applicationId !== this.config.get<string>('MERCADO_LIVRE_CLIENT_ID'))
+      throw reject('APPLICATION_MISMATCH');
+    const userId = toId(p.user_id);
+    if (!userId) throw reject('INVALID_USER_ID');
+    if (typeof p.topic !== 'string' || !TOPIC_PATTERN.test(p.topic))
+      throw reject('INVALID_TOPIC');
     if (
-      Object.keys(p).some((k) => !allowed.has(k)) ||
-      id(p.application_id) !==
-        this.config.get<string>('MERCADO_LIVRE_CLIENT_ID')
-    )
-      throw new BadRequestException('Notificação inválida.');
-    id(p.user_id);
-    if (
-      typeof p.topic !== 'string' ||
-      !/^[a-zA-Z0-9_.-]{1,80}$/.test(p.topic) ||
       typeof p.resource !== 'string' ||
       !/^\/[a-zA-Z0-9_/-]{1,499}$/.test(p.resource)
     )
-      throw new BadRequestException('Notificação inválida.');
+      throw reject('INVALID_RESOURCE');
     if (
       p._id !== undefined &&
       (typeof p._id !== 'string' || !/^[a-zA-Z0-9_-]{1,120}$/.test(p._id))
     )
-      throw new BadRequestException('Notificação inválida.');
-    for (const k of ['sent', 'received'])
-      if (
-        p[k] !== undefined &&
-        (typeof p[k] !== 'string' ||
-          !/^\d{4}-\d{2}-\d{2}T/.test(p[k]) ||
-          !Number.isFinite(Date.parse(p[k])))
+      throw reject('INVALID_EVENT_ID');
+    if (
+      [p.sent, p.received].some(
+        (date) => date !== undefined && !isIsoDate(date),
       )
-        throw new BadRequestException('Notificação inválida.');
+    )
+      throw reject('INVALID_DATE');
     if (
       p.attempts !== undefined &&
       (!Number.isSafeInteger(p.attempts) || Number(p.attempts) < 0)
     )
-      throw new BadRequestException('Notificação inválida.');
-    return p;
+      throw reject('INVALID_ATTEMPTS');
+    return {
+      ...Object.fromEntries(
+        Object.entries(p).filter(([field]) => KNOWN_FIELDS.has(field)),
+      ),
+      application_id: applicationId,
+      user_id: userId,
+      topic: p.topic,
+      resource: p.resource,
+    };
   }
   async normalize(
     request: MarketplaceWebhookRequest,
   ): Promise<NormalizedMarketplaceWebhook> {
     const p = this.parse(request.payload),
-      topic = p.topic as string,
-      resource = p.resource as string;
+      { topic, resource } = p;
     let type = Type.UNKNOWN,
       order: string | null = null,
       product: string | null = null,
@@ -111,19 +149,21 @@ export class MercadoLivreWebhookAdapter implements MarketplaceWebhookAdapter {
     const route = routes[topic];
     if (route) {
       const match = route.pattern.exec(resource);
-      if (!match) throw new BadRequestException('Notificação inválida.');
-      resourceId = match[1];
-      type = route.type;
-      if (['orders', 'orders_v2', 'created_orders'].includes(topic))
-        order = resourceId;
-      if (topic === 'items') product = resourceId;
-      if (topic === 'shipments') shipment = resourceId;
+      // Any other path stays UNKNOWN: it is recorded as ignored, never fetched.
+      if (match) {
+        resourceId = match[1];
+        type = route.type;
+        if (['orders', 'orders_v2', 'created_orders'].includes(topic))
+          order = resourceId;
+        if (topic === 'items') product = resourceId;
+        if (topic === 'shipments') shipment = resourceId;
+      }
     }
     const payload: Record<string, unknown> = {
       resource,
       topic,
-      user_id: id(p.user_id),
-      application_id: id(p.application_id),
+      user_id: p.user_id,
+      application_id: p.application_id,
     };
     for (const k of ['_id', 'attempts', 'sent', 'received'])
       if (p[k] !== undefined) payload[k] = p[k];
@@ -131,7 +171,7 @@ export class MercadoLivreWebhookAdapter implements MarketplaceWebhookAdapter {
       marketplace: SalesChannelCode.MERCADO_LIVRE,
       eventType: type,
       externalEventId: typeof p._id === 'string' ? p._id : null,
-      externalAccountId: id(p.user_id),
+      externalAccountId: p.user_id,
       externalResourceId: resourceId,
       externalOrderId: order,
       externalProductId: product,

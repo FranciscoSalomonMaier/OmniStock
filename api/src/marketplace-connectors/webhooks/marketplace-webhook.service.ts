@@ -110,7 +110,7 @@ export class MarketplaceWebhookService {
           ? 'Conta não resolvida de forma única.'
           : !hasCredential
             ? 'Credenciais indisponíveis.'
-            : 'Tópico não suportado.',
+            : 'Tópico ou recurso não suportado.',
       duplicateCount: 0,
       queueGeneration: 0,
       adminActions: [],

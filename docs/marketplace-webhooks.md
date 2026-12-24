@@ -21,7 +21,7 @@ A documentação consultada não fornece assinatura HMAC de Mercado Livre para e
 
 A compensação é: application_id configurado, resolução única de conta conectada do marketplace, credenciais internas, consulta autenticada do recurso, confirmação de seller/collector/sender/user do recurso, idempotência, limite de tamanho, rate limiting e paths estritos. Não recebemos companyId. Toda empresa deriva da conexão armazenada. IDs informados pelo remetente não são prova de propriedade: ela é confirmada no GET oficial.
 
-Requisições inválidas não chegam ao banco. O body original é preservado somente em memória; nem rawBody nem Authorization/cookies/assinaturas são persistidos. JSON arbitrário e campos não previstos são rejeitados. Recursos externos nunca são usados como URL arbitrária: o adapter admite apenas paths conhecidos e IDs; o API client monta as chamadas.
+Requisições inválidas não chegam ao banco. O body original é preservado somente em memória; nem rawBody nem Authorization/cookies/assinaturas são persistidos. Campos não previstos (por exemplo, `actions`) são descartados antes de qualquer uso: não rejeitam a notificação, não são gravados e não influenciam o processamento. Recursos externos nunca são usados como URL arbitrária: o adapter admite apenas paths conhecidos e IDs; o API client monta as chamadas.
 
 A payload persistida usa allowlist: resource, topic, user_id, application_id, _id, attempts, sent, received. headers_metadata aceita apenas x-request-id alfanumérico curto. correlationId é gerado internamente. Erros públicos são genéricos; erros do worker persistem classificação e HTTP status, evitando mensagens que possam conter dados pessoais ou credenciais. Detalhes administrativos não retornam payload ou tokens.
 
@@ -84,7 +84,8 @@ Eventos existentes preservam IDs, conta, estado e conteúdo permitido. Payload l
 
 Público:
 - POST /api/webhooks/mercado-livre: 200 aceito/duplicado/desconhecido/conta não resolvida, após persistência; resposta não enumera contas.
-- 400: JSON/formato/aplicação inválidos; 413: excesso de corpo; 429: rate limit; 503: indisponibilidade temporária. Método/rota inexistente responde 404 pelo roteador Nest.
+- 200 com evento IGNORED também quando um tópico suportado chega com um caminho de recurso não previsto.
+- 400: JSON/formato/aplicação inválidos. O log `webhook.rejected` traz `reason`, `topic`, `applicationId` e os nomes dos campos recebidos, nunca os valores dos demais campos; 413: excesso de corpo; 429: rate limit; 503: indisponibilidade temporária. Método/rota inexistente responde 404 pelo roteador Nest.
 - POST /api/webhooks/shopee, /amazon, /magalu: 501.
 
 JWT + X-Company-Id + CompanyGuard:
@@ -136,7 +137,7 @@ Testes:
 - Jest: adapter oficial, payload inválido, fachada única, handlers, propriedade do recurso, confirmação/divergência, envio antigo, permissões e preservação de estados.
 - PostgreSQL descartável: migrations, concorrência, índices, resolução, intenção durável, recuperação, dead-letter e retry manual.
 - Redis/BullMQ descartável: publicação e consumo reais com handler externo simulado.
-- HTTP Nest: 200, duplicata, aplicação inválida, companyId externo, JSON inválido, payload excessivo, endpoint não suportado e rate limit.
+- HTTP Nest: 200, duplicata, aplicação inválida, companyId externo descartado, JSON inválido, payload excessivo, endpoint não suportado e rate limit.
 - A suíte de kits valida snapshots, baixa direta/estorno idempotentes e conversão de reservas antigas. Nenhuma conta real foi chamada para executar estes testes.
 
 ```sh
