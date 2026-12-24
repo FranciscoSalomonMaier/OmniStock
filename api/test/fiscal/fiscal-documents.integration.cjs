@@ -928,6 +928,7 @@ let db, httpApp, queue, worker;
   } = require('../../src/fiscal/fiscal-backfill');
   const {
     FiscalSyncProcessor,
+    FiscalSyncQueueService,
   } = require('../../src/fiscal/fiscal-sync.processor');
   const { Queue, Worker } = require('bullmq');
   const old = async (conn, id, days = 60, set = {}) => {
@@ -1076,6 +1077,28 @@ let db, httpApp, queue, worker;
     (await pending()).length === 0 &&
       (await orderRow(failing.id)).fiscal_status === 'WAITING_MARKETPLACE',
     'backfill: running again retries the failed lookup',
+  );
+  // Automatic lookup: an order that exhausted its attempts is queried again.
+  const jobs = new FiscalSyncQueueService(queue);
+  const outage = await order(connOld, '4000000000000211');
+  answers.set(
+    '4000000000000211',
+    new MarketplaceConnectorError('PROVIDER_UNAVAILABLE', 'fora do ar', true),
+  );
+  const lookup = () =>
+    jobs.enqueue(companyA, outage.id, FiscalSyncSource.RECONCILIATION);
+  await lookup();
+  await settle();
+  ok(
+    await (await queue.getJob(`fiscal-sync-${outage.id}`))?.isFailed(),
+    'automatic lookup exhausts its attempts during an outage',
+  );
+  answers.delete('4000000000000211');
+  await lookup();
+  await settle();
+  ok(
+    (await orderRow(outage.id)).fiscal_status === 'WAITING_MARKETPLACE',
+    'automatic lookup resumes after an outage',
   );
   const withoutXml = await oldInvoicesWithoutXml(
     db,

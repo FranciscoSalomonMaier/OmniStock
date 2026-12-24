@@ -281,7 +281,7 @@ Migrations aditivas:
 ### Gatilhos
 
 - Manual: `POST /api/fiscal/orders/:orderId/sync` (`fiscal.documents.sync`; ADMIN, MANAGER e BILLING por padrão). Limite de uma consulta a cada 10 s por pedido.
-- Fila `fiscal-sync` (BullMQ), job `SYNC_ORDER` com `jobId` por pedido, 5 tentativas com backoff exponencial para erros temporários.
+- Fila `fiscal-sync` (BullMQ), job `SYNC_ORDER` com `jobId` por pedido, 5 tentativas com backoff exponencial para erros temporários. Se as 5 falharem, a próxima varredura substitui o job com falha e volta a consultar o pedido.
 - Agendamento `FISCAL_SYNC_CRON` (padrão a cada 15 min; desligável com `FISCAL_SYNC_ENABLED=false`): consome `order_billing_outbox` e reconsulta pedidos pagos dos últimos 30 dias ainda sem nota final, **somente** em conexões com o faturador declarado `ENABLED` (FISCAL 4) e não consultados nos últimos 20 min.
 - Busca única dos pedidos antigos: `node dist/database/backfill-old-invoices.js [--connection-id UUID] [--apply]`, dentro do contêiner da API. Cobre os pedidos pagos há mais de 30 dias, não cancelados, em contas conectadas com a busca ativa, que nunca foram consultados ou cuja última consulta falhou, e as notas autorizadas deles ainda sem XML. Sem `--apply` só mostra a contagem. Com `--apply` põe um job por segundo na mesma fila `fiscal-sync`, com origem `BACKFILL`; quem consulta é a API que já está no ar. Pode ser repetida: retoma o que faltou. Só faz leitura no marketplace.
 - Notificações `invoices`: não tratadas nesta etapa. A documentação oficial não descreve o formato do `resource`; a reconciliação cobre o caso.

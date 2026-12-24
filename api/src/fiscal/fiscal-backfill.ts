@@ -79,8 +79,7 @@ export function oldOrdersByStatus(
 
 /**
  * One job per order or document, one every `intervalMs`, so the daily lookups
- * keep flowing. A job that already failed keeps its id in Redis and would
- * block a new one, so it is removed first.
+ * keep flowing.
  */
 export async function enqueueBackfill(
   queue: Queue,
@@ -89,13 +88,8 @@ export async function enqueueBackfill(
   intervalMs = DEFAULT_INTERVAL_MS,
 ) {
   const jobs = new FiscalSyncQueueService(queue);
-  const dropFailed = async (jobId: string) => {
-    const job = await queue.getJob(jobId);
-    if (job && (await job.isFailed())) await job.remove();
-  };
   let position = 0;
   for (const o of orders) {
-    await dropFailed(`fiscal-sync-${o.orderId}`);
     await jobs.enqueue(
       o.companyId,
       o.orderId,
@@ -104,7 +98,6 @@ export async function enqueueBackfill(
     );
   }
   for (const d of documents) {
-    await dropFailed(`fiscal-xml-${d.documentId}`);
     await jobs.scheduleXml(
       d.companyId,
       d.documentId,

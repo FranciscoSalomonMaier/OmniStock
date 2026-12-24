@@ -18,8 +18,17 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
   constructor(@InjectQueue(FISCAL_SYNC_QUEUE) private queue: Queue) {
     super();
   }
+  /**
+   * BullMQ ignores a new job whose id already exists, even when the old one
+   * has failed for good. Dropping the failed one lets the lookup resume; a
+   * waiting, delayed or running job is kept, so triggers still collapse.
+   */
+  private async dropFailed(jobId: string) {
+    const job = await this.queue.getJob(jobId);
+    if (job && (await job.isFailed())) await job.remove();
+  }
   /** One pending XML retrieval per document. */
-  scheduleXml(
+  async scheduleXml(
     companyId: string,
     documentId: string,
     source: FiscalSyncSource,
@@ -31,8 +40,10 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
       source,
       correlationId: randomUUID(),
     };
+    const jobId = `fiscal-xml-${documentId}`;
+    await this.dropFailed(jobId);
     return this.queue.add('FETCH_XML', data, {
-      jobId: `fiscal-xml-${documentId}`,
+      jobId,
       delay,
       attempts: 5,
       backoff: { type: 'exponential', delay: 60_000 },
@@ -41,7 +52,7 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
     });
   }
   /** One pending query per order: concurrent triggers collapse into it. */
-  enqueue(
+  async enqueue(
     companyId: string,
     orderId: string,
     source: FiscalSyncSource,
@@ -53,8 +64,10 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
       source,
       correlationId: randomUUID(),
     };
+    const jobId = `fiscal-sync-${orderId}`;
+    await this.dropFailed(jobId);
     return this.queue.add('SYNC_ORDER', data, {
-      jobId: `fiscal-sync-${orderId}`,
+      jobId,
       delay,
       attempts: 5,
       backoff: { type: 'exponential', delay: 30_000 },
