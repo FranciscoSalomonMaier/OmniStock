@@ -18,6 +18,7 @@ suites=(
   links/validate
   orders/marketplace-order
   orders/order-fiscal-data
+  orders/shipment-type
   webhooks/webhooks
   fiscal/fiscal
   fiscal/fiscal-channels

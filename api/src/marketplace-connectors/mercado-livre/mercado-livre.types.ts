@@ -88,9 +88,13 @@ export interface MercadoLivreShipment {
   id: number;
   status: string;
   substatus?: string;
+  logistic?: { mode?: string | null; type?: string | null } | null;
+  origin?: { sender_id?: number | null } | null;
+  /** Old format; replaced by `logistic.type`. */
   logistic_type?: string;
   tracking_number?: string;
   tracking_method?: string;
+  /** Old format; replaced by `origin.sender_id`. */
   sender_id?: number;
   receiver_id?: number;
   date_last_updated?: string;

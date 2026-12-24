@@ -1,6 +1,6 @@
 import { preserveImportedProgress } from './imported-statuses';
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, IsNull } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Not, Or } from 'typeorm';
 import type { ExternalOrder } from '../marketplace-connectors/core/marketplace-types';
 import { MarketplaceConnectorError } from '../marketplace-connectors/core/marketplace-errors';
 import { MarketplaceListing } from '../marketplace-connectors/mercado-livre/entities/marketplace-listing.entity';
@@ -310,9 +310,17 @@ export class OrderImportService {
     await m
       .getRepository(OrderPayment)
       .delete({ companyId: o.companyId, orderId: o.id });
-    await m
-      .getRepository(OrderShipment)
-      .delete({ companyId: o.companyId, orderId: o.id });
+    const shipmentId =
+      typeof e.metadata.shipmentId === 'string' ? e.metadata.shipmentId : null;
+    // The order payload only carries the shipment id: logistic type, tracking
+    // and dates come from the shipment itself and must survive a re-import.
+    await m.getRepository(OrderShipment).delete({
+      companyId: o.companyId,
+      orderId: o.id,
+      ...(shipmentId
+        ? { externalShipmentId: Or(IsNull(), Not(shipmentId)) }
+        : {}),
+    });
     await m.getRepository(OrderCustomer).upsert(
       {
         companyId: o.companyId,
@@ -432,16 +440,17 @@ export class OrderImportService {
         externalCreatedAt: null,
         externalUpdatedAt: e.updatedAt,
       });
-    const shipmentId =
-      typeof e.metadata.shipmentId === 'string' ? e.metadata.shipmentId : null;
-    if (
-      shipmentId &&
-      !(await m.getRepository(OrderShipment).existsBy({
-        companyId: o.companyId,
-        orderId: o.id,
-        externalShipmentId: shipmentId,
-      }))
-    )
+    const kept = shipmentId
+      ? await m.getRepository(OrderShipment).update(
+          {
+            companyId: o.companyId,
+            orderId: o.id,
+            externalShipmentId: shipmentId,
+          },
+          { status: o.shippingStatus, shippingAmount: o.shippingAmount },
+        )
+      : null;
+    if (shipmentId && !kept?.affected)
       await m.getRepository(OrderShipment).save({
         companyId: o.companyId,
         orderId: o.id,

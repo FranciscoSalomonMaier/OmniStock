@@ -232,6 +232,17 @@ não estão implementados nesta alteração. Não há migration ou remoção de 
 
 Mercado Livre (documentação consultada em 18/12/2026): emissão automática no Full; API de emissão para as outras logísticas (não implementada, exige aprovação); importação de XML só para `drop_off`, `xd_drop_off`, `xd_same_day` e `cross_docking`; cancelamento e carta de correção no painel; download do DANFE não documentado.
 
+### Tipo de envio do pedido
+
+`order_shipments.logistic_type` vem de `GET /shipments/{id}` (com `x-format-new: true`, em `logistic.type`): o pedido do Mercado Livre não traz esse dado. A importação lê o envio uma vez, depois da baixa de estoque; se a leitura falhar, o pedido entra normalmente e o tipo fica vazio até a próxima importação ou notificação de envio. A reimportação preserva o envio já gravado. Envio em contingência (`ready_to_fix`) não é gravado, porque a logística ainda pode mudar.
+
+Contagem por tipo de envio e preenchimento dos pedidos existentes (só leitura no Mercado Livre, sem reimportar o pedido nem mexer no estoque):
+
+```bash
+./deploy/compose.sh exec api node dist/database/backfill-shipment-types.js           # só conta
+./deploy/compose.sh exec api node dist/database/backfill-shipment-types.js --apply   # preenche, 1 por segundo
+```
+
 ### Configuração por conexão
 
 Tabela `fiscal_channel_settings` (migration `1800000001200-CreateFiscalChannelSettings.ts`, somente aditiva): uma linha por conexão de marketplace, com provedor, situação do faturador declarada pelo vendedor (`UNKNOWN`, `ENABLED`, `NOT_ENABLED`), observação, quem declarou e quando, e `version`. Não existe endpoint documentado para o Omni verificar sozinho a habilitação do faturador, por isso a situação é declarada. Nenhum certificado ou senha é armazenado.

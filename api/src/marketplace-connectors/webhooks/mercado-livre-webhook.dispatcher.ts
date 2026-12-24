@@ -16,6 +16,11 @@ import {
 import { MercadoLivreOrderStatusMapper } from '../../orders/mappers/mercado-livre-order-status.mapper';
 import { MercadoLivreIntegrationService } from '../mercado-livre/mercado-livre-integration.service';
 import { MercadoLivreApiClient } from '../mercado-livre/mercado-livre-api.client';
+import {
+  shipmentLogisticType,
+  shipmentMode,
+  shipmentSenderId,
+} from '../mercado-livre/mercado-livre-shipment';
 import { MercadoLivreConnector } from '../mercado-livre/mercado-livre.connector';
 import { MercadoLivreProcessor } from '../mercado-livre/mercado-livre.processor';
 import { MarketplaceOrderProcessor } from '../orders/marketplace-order.processor';
@@ -130,7 +135,7 @@ export class MercadoLivreWebhookDispatcher {
       t.accessToken!,
       e.externalShipmentId!,
     );
-    if (String(shipment.sender_id) !== c.externalAccountId)
+    if (shipmentSenderId(shipment) !== c.externalAccountId)
       throw new MarketplaceConnectorError(
         'RESOURCE_NOT_FOUND',
         'Envio não corresponde à conta.',
@@ -219,7 +224,9 @@ export class MercadoLivreWebhookDispatcher {
           externalShipmentId: e.externalShipmentId!,
           status,
           substatus: shipment.substatus ?? null,
-          logisticType: shipment.logistic_type ?? null,
+          logisticType:
+            shipmentLogisticType(shipment) ?? local?.logisticType ?? null,
+          shippingMode: shipmentMode(shipment) ?? local?.shippingMode ?? null,
           trackingNumber: shipment.tracking_number ?? null,
           carrierName: shipment.tracking_method ?? null,
           shippingAmount: current.shippingAmount,
