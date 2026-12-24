@@ -74,6 +74,7 @@ export const sourceLabel: Record<string, string> = {
   MANUAL: "Manual",
   RECONCILIATION: "Automático",
   BILLING_OUTBOX: "Faturamento",
+  BACKFILL: "Busca de notas antigas",
 };
 
 export interface FiscalCapability {

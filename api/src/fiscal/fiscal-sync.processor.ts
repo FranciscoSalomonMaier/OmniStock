@@ -19,7 +19,12 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
     super();
   }
   /** One pending XML retrieval per document. */
-  scheduleXml(companyId: string, documentId: string, source: FiscalSyncSource) {
+  scheduleXml(
+    companyId: string,
+    documentId: string,
+    source: FiscalSyncSource,
+    delay = 0,
+  ) {
     const data: FetchInvoiceXmlJob = {
       companyId,
       documentId,
@@ -28,6 +33,7 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
     };
     return this.queue.add('FETCH_XML', data, {
       jobId: `fiscal-xml-${documentId}`,
+      delay,
       attempts: 5,
       backoff: { type: 'exponential', delay: 60_000 },
       removeOnComplete: true,
@@ -35,7 +41,12 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
     });
   }
   /** One pending query per order: concurrent triggers collapse into it. */
-  enqueue(companyId: string, orderId: string, source: FiscalSyncSource) {
+  enqueue(
+    companyId: string,
+    orderId: string,
+    source: FiscalSyncSource,
+    delay = 0,
+  ) {
     const data: SyncOrderInvoiceJob = {
       companyId,
       orderId,
@@ -44,6 +55,7 @@ export class FiscalSyncQueueService extends FiscalXmlScheduler {
     };
     return this.queue.add('SYNC_ORDER', data, {
       jobId: `fiscal-sync-${orderId}`,
+      delay,
       attempts: 5,
       backoff: { type: 'exponential', delay: 30_000 },
       removeOnComplete: true,

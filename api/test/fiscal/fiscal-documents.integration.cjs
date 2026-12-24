@@ -16,7 +16,7 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname))
   throw Error('Only local test database hosts are allowed');
 const name = 'fiscal_documents_test_' + randomUUID().replace(/-/g, '');
 const admin = new Client({ connectionString: url });
-let db, httpApp;
+let db, httpApp, queue, worker;
 
 (async () => {
   await admin.connect();
@@ -920,6 +920,184 @@ let db, httpApp;
     'manual query audited with its author',
   );
 
+  // One-off lookup of orders older than 30 days, through a real Redis queue.
+  const {
+    oldOrdersToQuery,
+    oldInvoicesWithoutXml,
+    enqueueBackfill,
+  } = require('../../src/fiscal/fiscal-backfill');
+  const {
+    FiscalSyncProcessor,
+  } = require('../../src/fiscal/fiscal-sync.processor');
+  const { Queue, Worker } = require('bullmq');
+  const old = async (conn, id, days = 60, set = {}) => {
+    const o = await order(conn, id);
+    const patch = {
+      purchased_at: new Date(Date.now() - days * 86400000),
+      ...set,
+    };
+    const keys = Object.keys(patch);
+    await db.query(
+      `UPDATE orders SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(',')} WHERE id=$1`,
+      [o.id, ...Object.values(patch)],
+    );
+    return o;
+  };
+  const connOld = await connect(companyA, ml, '900000010');
+  const connOff = await connect(companyA, ml, '900000011');
+  const connDown = await connect(companyA, ml, '900000012');
+  await create('fiscal_channel_settings', {
+    company_id: companyA,
+    sales_channel_connection_id: connOff.id,
+    invoicing_status: 'NOT_ENABLED',
+  });
+  const found = await old(connOld, '4000000000000201');
+  const missing = await old(connOld, '4000000000000202', 400);
+  const failing = await old(connOld, '4000000000000203');
+  await old(connOld, '4000000000000204', 5);
+  await old(connOld, '4000000000000205', 60, { status: 'CANCELED' });
+  await old(connOld, '4000000000000206', 60, { payment_status: 'PENDING' });
+  const checked = await old(connOld, '4000000000000207');
+  await sync(companyA, checked.id);
+  const noRow = await old(connOld, '4000000000000208');
+  await db.query('DELETE FROM order_fiscal_data WHERE order_id=$1', [noRow.id]);
+  await old(connOff, '4000000000000209');
+  await old(connDown, '4000000000000210');
+  await db.query(
+    "UPDATE sales_channel_connections SET status='DISCONNECTED' WHERE id=$1",
+    [connDown.id],
+  );
+  const pending = async () =>
+    (await oldOrdersToQuery(db, ['MERCADO_LIVRE']))
+      .filter((o) =>
+        [connOld.id, connOff.id, connDown.id].includes(o.connectionId),
+      )
+      .sort((a, b) => a.orderId.localeCompare(b.orderId));
+  const ids = (rows) =>
+    rows
+      .map((o) => o.orderId ?? o.id)
+      .sort()
+      .join();
+  const firstPass = await pending();
+  ok(
+    ids(firstPass) === ids([found, missing, failing, noRow]),
+    'backfill: only old, paid, never queried orders of active accounts',
+  );
+  ok(
+    (await oldOrdersToQuery(db, ['MERCADO_LIVRE'], connOff.id)).length === 0,
+    'backfill: account filter does not bypass a disabled account',
+  );
+  const runReport = () =>
+    require('node:child_process').execFileSync(
+      process.execPath,
+      [
+        '-r',
+        'ts-node/register/transpile-only',
+        __dirname + '/../../src/database/backfill-old-invoices.ts',
+        '--connection-id',
+        connOld.id,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          DB_HOST: target.hostname,
+          DB_PORT: target.port || '5432',
+          DB_NAME: name,
+          DB_USER: decodeURIComponent(target.username),
+          DB_PASSWORD: decodeURIComponent(target.password),
+        },
+      },
+    );
+  const report = runReport();
+  ok(
+    report.includes('Pedidos a consultar: 4') &&
+      report.includes('Nada foi alterado') &&
+      (await pending()).length === 4,
+    'backfill: the command only reports without --apply',
+  );
+  answers.set(
+    '4000000000000201',
+    authorized(9101, {
+      attributes: {
+        invoice_key: '9'.repeat(44),
+        protocol: '135260000009101',
+        authorization_date: '2026-10-15T10:01:00Z',
+        xml_location: '/users/900000010/invoices/documents/xml/9101/authorized',
+      },
+    }),
+  );
+  answers.set(
+    '4000000000000203',
+    new MarketplaceConnectorError('PROVIDER_UNAVAILABLE', 'fora do ar', true),
+  );
+  const connection = {
+    host: '127.0.0.1',
+    port: Number(process.env.WEBHOOK_TEST_REDIS_PORT || 6379),
+  };
+  const queueName = 'fiscal-backfill-' + name;
+  queue = new Queue(queueName, {
+    connection,
+  });
+  const processor = new FiscalSyncProcessor(docs, null, null);
+  worker = new Worker(queueName, (job) => processor.process(job), {
+    connection,
+    concurrency: 2,
+  });
+  const settle = async () => {
+    for (let i = 0; i < 200; i++) {
+      const n = await queue.getJobCounts('waiting', 'active', 'delayed');
+      if (!n.waiting && !n.active && !n.delayed) return;
+      // Skip the retry backoff of the failing order.
+      for (const job of await queue.getDelayed())
+        await job.promote().catch(() => {});
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw Error('backfill queue did not settle');
+  };
+  await enqueueBackfill(queue, firstPass, [], 10);
+  await settle();
+  ok(
+    (await orderRow(found.id)).fiscal_status === 'AUTHORIZED' &&
+      (await orderRow(missing.id)).fiscal_status === 'WAITING_MARKETPLACE' &&
+      (await orderRow(noRow.id)).fiscal_status === 'WAITING_MARKETPLACE',
+    'backfill: invoices recorded through the queue',
+  );
+  ok(
+    ids(await pending()) === failing.id,
+    'backfill: a second run covers only the failed lookup',
+  );
+  const failed = await queue.getJob(`fiscal-sync-${failing.id}`);
+  ok(await failed?.isFailed(), 'backfill: exhausted lookup stays failed');
+  answers.delete('4000000000000203');
+  await enqueueBackfill(queue, await pending(), [], 10);
+  await settle();
+  ok(
+    (await pending()).length === 0 &&
+      (await orderRow(failing.id)).fiscal_status === 'WAITING_MARKETPLACE',
+    'backfill: running again retries the failed lookup',
+  );
+  const withoutXml = await oldInvoicesWithoutXml(
+    db,
+    ['MERCADO_LIVRE'],
+    connOld.id,
+  );
+  ok(
+    withoutXml.length === 1 &&
+      withoutXml[0].documentId === (await fiscalRow(found.id)).invoice_id,
+    'backfill: old authorized invoice without XML is listed',
+  );
+  await worker.close();
+  await enqueueBackfill(queue, [], withoutXml, 5000);
+  await enqueueBackfill(queue, [], withoutXml, 5000);
+  const xmlJobs = await queue.getJobs(['waiting', 'delayed', 'prioritized']);
+  ok(
+    xmlJobs.length === 1 &&
+      xmlJobs[0].name === 'FETCH_XML' &&
+      xmlJobs[0].data.source === 'BACKFILL',
+    'backfill: one XML job per invoice, even when run twice',
+  );
+
   console.log('ALL FISCAL DOCUMENT CHECKS PASSED:', checks);
 })()
   .catch((e) => {
@@ -929,6 +1107,11 @@ let db, httpApp;
   })
   .finally(async () => {
     if (httpApp) await httpApp.close();
+    if (worker) await worker.close();
+    if (queue) {
+      await queue.obliterate({ force: true }).catch(() => {});
+      await queue.close();
+    }
     if (db?.isInitialized) await db.destroy();
     await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
     await admin.end();
