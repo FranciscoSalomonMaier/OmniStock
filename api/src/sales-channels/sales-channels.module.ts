@@ -17,6 +17,7 @@ import { MarketplaceConnectorRegistry } from '../marketplace-connectors/core/mar
 import { MarketplaceCredentialProvider } from '../marketplace-connectors/core/marketplace-credential.provider';
 import { MarketplaceIntegrationService } from '../marketplace-connectors/marketplace-integration.service';
 import { MercadoLivreConnector } from '../marketplace-connectors/mercado-livre/mercado-livre.connector';
+import { MercadoLivreShipmentTypeService } from '../marketplace-connectors/mercado-livre/mercado-livre-shipment-type.service';
 import { MercadoLivreApiClient } from '../marketplace-connectors/mercado-livre/mercado-livre-api.client';
 import { MercadoLivreIntegrationService } from '../marketplace-connectors/mercado-livre/mercado-livre-integration.service';
 import { MercadoLivreController } from '../marketplace-connectors/mercado-livre/mercado-livre.controller';
@@ -109,6 +110,7 @@ import { MarketplaceOrderAdminController } from '../marketplace-connectors/order
     MarketplaceConnectorRegistry,
     MercadoLivreConnector,
     MercadoLivreApiClient,
+    MercadoLivreShipmentTypeService,
     MercadoLivreIntegrationService,
     MercadoLivreSyncService,
     MercadoLivreProcessor,

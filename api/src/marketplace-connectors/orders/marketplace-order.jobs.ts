@@ -17,3 +17,11 @@ export interface ReconcileMarketplaceOrdersJob {
   correlationId: string;
   requestedByUserId?: string;
 }
+/** Reads the shipment of an existing order just to learn its logistic type. */
+export const FILL_SHIPMENT_TYPE_JOB = 'FILL_SHIPMENT_TYPE';
+export interface FillShipmentTypeJob {
+  companyId: string;
+  marketplaceAccountId: string;
+  orderId: string;
+  correlationId: string;
+}

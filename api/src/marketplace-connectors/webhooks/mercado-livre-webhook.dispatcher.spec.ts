@@ -58,7 +58,8 @@ describe('MercadoLivreWebhookDispatcher', () => {
       getItem: jest.fn().mockResolvedValue({ id: 'MLB123', seller_id: 456 }),
       getShipment: jest.fn().mockResolvedValue({
         id: 42,
-        sender_id: 456,
+        origin: { sender_id: 456 },
+        logistic: { mode: 'me2', type: 'drop_off' },
         status: 'delivered',
         last_updated: '2026-10-13T10:00:00Z',
       }),
@@ -253,7 +254,8 @@ describe('MercadoLivreWebhookDispatcher', () => {
     );
     api.getShipment.mockResolvedValue({
       id: 42,
-      sender_id: 456,
+      origin: { sender_id: 456 },
+      logistic: { mode: 'me2', type: 'drop_off' },
       status: 'delivered',
       last_updated: '2026-10-13T10:00:00Z',
       tracking_number: 'TEST-TRACK',
@@ -266,7 +268,11 @@ describe('MercadoLivreWebhookDispatcher', () => {
     expect(current.shippingStatus).toBe(ShippingStatus.DELIVERED);
     expect(current.status).toBe(OrderStatus.DELIVERED);
     expect(shipmentSave).toHaveBeenCalledWith(
-      expect.objectContaining({ trackingNumber: 'TEST-TRACK' }),
+      expect.objectContaining({
+        trackingNumber: 'TEST-TRACK',
+        logisticType: 'drop_off',
+        shippingMode: 'me2',
+      }),
     );
     expect(historySave).toHaveBeenCalledTimes(1);
   });
@@ -297,5 +303,20 @@ describe('MercadoLivreWebhookDispatcher', () => {
       Date.now() + 30000,
     );
     expect(save).not.toHaveBeenCalled();
+  });
+  it('rejects a shipment sent by another account', async () => {
+    api.getShipment.mockResolvedValue({
+      id: 42,
+      origin: { sender_id: 999 },
+      status: 'delivered',
+    });
+    await expect(
+      dispatcher.dispatch(
+        { ...e, eventType: Type.SHIPMENT_UPDATED } as never,
+        c as never,
+        Date.now() + 30000,
+      ),
+    ).rejects.toThrow('Envio não corresponde à conta.');
+    expect(orders.ingest).not.toHaveBeenCalled();
   });
 });

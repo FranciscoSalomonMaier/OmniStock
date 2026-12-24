@@ -9,6 +9,7 @@ import { SalesChannelConnectionStatus } from '../../sales-channels/enums/sales-c
 import { MarketplaceConnectorRegistry } from '../core/marketplace-connector.registry';
 import { ConnectorContext } from '../core/marketplace-types';
 import { MercadoLivreIntegrationService } from '../mercado-livre/mercado-livre-integration.service';
+import { MercadoLivreShipmentTypeService } from '../mercado-livre/mercado-livre-shipment-type.service';
 import { OrderImportService } from '../../orders/order-import.service';
 import { OrderProcessingService } from '../../orders/order-processing.service';
 import {
@@ -16,6 +17,8 @@ import {
   MarketplaceWebhookEventStatus,
 } from '../../orders/entities/marketplace-webhook-event.entity';
 import {
+  FILL_SHIPMENT_TYPE_JOB,
+  FillShipmentTypeJob,
   ImportMarketplaceOrderJob,
   MARKETPLACE_ORDER_DEAD_LETTER_QUEUE,
   MARKETPLACE_ORDER_IMPORT_QUEUE,
@@ -34,11 +37,27 @@ export class MarketplaceOrderProcessor extends WorkerHost {
     private mlTokens: MercadoLivreIntegrationService,
     private importer: OrderImportService,
     private processing: OrderProcessingService,
+    private shipmentTypes: MercadoLivreShipmentTypeService,
     @InjectQueue(MARKETPLACE_ORDER_DEAD_LETTER_QUEUE) private dead: Queue,
   ) {
     super();
   }
-  async process(job: Job<ImportMarketplaceOrderJob>) {
+  async process(job: Job<ImportMarketplaceOrderJob | FillShipmentTypeJob>) {
+    return job.name === FILL_SHIPMENT_TYPE_JOB
+      ? this.fillShipmentType(job.data as FillShipmentTypeJob)
+      : this.importOrder(job as Job<ImportMarketplaceOrderJob>);
+  }
+  /** Never re-imports the order nor touches its stock. */
+  private async fillShipmentType(d: FillShipmentTypeJob) {
+    const connection = await this.connections.findOne({
+      where: { id: d.marketplaceAccountId, companyId: d.companyId },
+      relations: { channel: true },
+    });
+    if (connection?.status !== SalesChannelConnectionStatus.CONNECTED)
+      throw new Error('Conexão de marketplace indisponível.');
+    return { outcome: await this.shipmentTypes.fill(connection, d.orderId) };
+  }
+  private async importOrder(job: Job<ImportMarketplaceOrderJob>) {
     const started = Date.now(),
       d = job.data,
       event = d.webhookEventId
@@ -157,6 +176,8 @@ export class MarketplaceOrderProcessor extends WorkerHost {
         manual: source === 'MANUAL',
       },
     );
+    // After the stock: a slow or failed shipment read changes nothing else.
+    await this.shipmentTypes.tryFill(connection, order.id);
     return order;
   }
   @OnWorkerEvent('failed') failed() {
