@@ -30,7 +30,7 @@ export class MercadoLivreWebhookController {
   @ApiBody({
     schema: {
       type: 'object',
-      additionalProperties: false,
+      additionalProperties: true,
       required: ['resource', 'topic', 'user_id', 'application_id'],
       properties: {
         _id: { type: 'string', maxLength: 120 },
