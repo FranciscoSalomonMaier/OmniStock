@@ -18,7 +18,11 @@ const job = (name: string, data: Record<string, unknown> = {}) =>
 describe('fiscal sync queue', () => {
   const add = jest.fn<Promise<object>, [string, object, object]>();
   add.mockResolvedValue({});
-  const queue = new FiscalSyncQueueService({ add } as unknown as Queue);
+  const getJob = jest.fn();
+  const queue = new FiscalSyncQueueService({
+    add,
+    getJob,
+  } as unknown as Queue);
   const documents = {
     takeBillingOutbox: jest.fn(),
     reconciliationCandidates: jest.fn(),
@@ -49,6 +53,19 @@ describe('fiscal sync queue', () => {
       jobId: 'fiscal-xml-d1',
       attempts: 5,
     });
+  });
+
+  it('replaces a job that failed for good and keeps a pending one', async () => {
+    const remove = jest.fn();
+    getJob.mockResolvedValueOnce({ isFailed: () => true, remove });
+    await queue.enqueue('c1', 'o1', FiscalSyncSource.RECONCILIATION);
+    expect(getJob).toHaveBeenCalledWith('fiscal-sync-o1');
+    expect(remove).toHaveBeenCalledTimes(1);
+    getJob.mockResolvedValueOnce({ isFailed: () => false, remove });
+    await queue.scheduleXml('c1', 'd1', FiscalSyncSource.RECONCILIATION);
+    expect(getJob).toHaveBeenCalledWith('fiscal-xml-d1');
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledTimes(2);
   });
 
   it('periodic scan feeds outbox, reconciliation and pending XML', async () => {
