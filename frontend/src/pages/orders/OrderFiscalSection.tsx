@@ -168,12 +168,13 @@ export function OrderFiscalSection({
 
       {view.channel ? (
         <p>
-          Canal: <strong>{view.channel.displayName}</strong> · Faturador{" "}
+          Canal: <strong>{view.channel.displayName}</strong> · Busca automática
+          de notas{" "}
           {view.channel.invoicingStatus === "ENABLED"
-            ? "habilitado"
+            ? "ativada"
             : view.channel.invoicingStatus === "NOT_ENABLED"
-              ? "não habilitado"
-              : "não informado"}
+              ? "desativada"
+              : "indisponível"}
           {view.logisticType && (
             <>
               {" "}
@@ -184,7 +185,7 @@ export function OrderFiscalSection({
           {view.channel.invoicingStatus !== "ENABLED" && (
             <>
               {" "}
-              · <Link to="/fiscal/channels">Configurar faturador</Link>
+              · <Link to="/fiscal/channels">Configurar busca de notas</Link>
             </>
           )}
         </p>

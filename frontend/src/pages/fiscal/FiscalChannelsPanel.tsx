@@ -15,6 +15,7 @@ interface ChannelView {
   channelCode: string;
   provider: string;
   invoicingStatus: "UNKNOWN" | "ENABLED" | "NOT_ENABLED";
+  invoicingStatusSource: "DECLARED" | "DEFAULT";
   notes: string | null;
   declaredAt: string | null;
   version: number | null;
@@ -30,11 +31,17 @@ interface ProductRow {
   errors: Array<{ code: string; message: string }>;
   warnings: Array<{ code: string; message: string }>;
 }
-const invoicingLabel: Record<string, string> = {
-  UNKNOWN: "Não informado",
-  ENABLED: "Faturador habilitado",
-  NOT_ENABLED: "Faturador não habilitado",
-};
+/** Only channels whose invoice lookup the Omni implements can be switched. */
+const lookupAvailable = (c: ChannelView) =>
+  Boolean(c.capabilities.QUERY_INVOICE?.implemented);
+function lookupLabel(c: ChannelView) {
+  if (!lookupAvailable(c)) return "Indisponível neste canal";
+  if (c.invoicingStatus === "ENABLED")
+    return c.invoicingStatusSource === "DEFAULT"
+      ? "Ativada (padrão)"
+      : "Ativada";
+  return "Desativada";
+}
 const channelLabel: Record<string, string> = {
   MERCADO_LIVRE: "Mercado Livre",
   SHOPEE: "Shopee",
@@ -54,7 +61,7 @@ const LOGISTICS: Array<[string, string]> = [
   ["cross_docking", "Coleta"],
 ];
 
-/** Faturador status declared per account, capabilities and product data gaps. */
+/** Automatic invoice lookup per account, capabilities and product data gaps. */
 export function FiscalChannelsPanel({
   permissions,
   onError,
@@ -134,7 +141,7 @@ export function FiscalChannelsPanel({
       });
       setEditing(null);
       setRevision((n) => n + 1);
-      onSaved("Situação do faturador atualizada.");
+      onSaved("Busca automática de notas atualizada.");
     } catch (e) {
       onError(e);
     }
@@ -143,9 +150,11 @@ export function FiscalChannelsPanel({
   return (
     <>
       <p>
-        Informe se o faturador do marketplace está habilitado em cada conta. O
-        Omni não consegue confirmar isso pela API; a informação é declarada por
-        você e só libera a consulta automática de notas.
+        Nas contas do Mercado Livre, o Omni busca sozinho as notas emitidas pelo
+        Faturador do marketplace e guarda o XML. A busca vem ativada; desative
+        numa conta que emite as notas por outro sistema (ERP próprio ou
+        contador). O Omni só consulta: nada é emitido ou alterado no
+        marketplace.
       </p>
       <label className="fiscal-inline">
         Ver capacidades para a logística
@@ -171,18 +180,48 @@ export function FiscalChannelsPanel({
                 {connectionLabel[c.connectionStatus] ?? c.connectionStatus}
               </small>
             </div>
-            <span
-              className={`fiscal-badge ${c.invoicingStatus === "ENABLED" ? "" : "homologation"}`}
-            >
-              {invoicingLabel[c.invoicingStatus]}
-            </span>
           </div>
-          {c.declaredAt && (
+          <section className="fiscal-autolookup">
+            <div>
+              <strong>Busca automática de notas</strong>{" "}
+              <span
+                className={`fiscal-badge ${c.invoicingStatus === "ENABLED" ? "" : "homologation"}`}
+              >
+                {lookupLabel(c)}
+              </span>
+            </div>
             <small>
-              Declarado em {formatDateTime(c.declaredAt)}
-              {c.notes ? ` · ${c.notes}` : ""}
+              {!lookupAvailable(c)
+                ? "O Omni ainda não consulta notas deste canal."
+                : c.invoicingStatus === "ENABLED"
+                  ? "A cada 15 minutos o Omni procura as notas dos pedidos pagos dos últimos 30 dias desta conta."
+                  : "O Omni não procura notas desta conta. Ainda dá para consultar um pedido pelo botão na tela do pedido."}
+              {c.invoicingStatusSource === "DECLARED" && c.declaredAt
+                ? ` Alterado em ${formatDateTime(c.declaredAt)}${c.notes ? ` · ${c.notes}` : ""}.`
+                : ""}
             </small>
-          )}
+            {canManage &&
+              lookupAvailable(c) &&
+              editing?.channel.connectionId !== c.connectionId && (
+                <button
+                  onClick={() =>
+                    setEditing({
+                      channel: c,
+                      invoicingStatus:
+                        c.invoicingStatus === "ENABLED"
+                          ? "NOT_ENABLED"
+                          : "ENABLED",
+                      notes: c.notes ?? "",
+                      reason: "",
+                    })
+                  }
+                >
+                  {c.invoicingStatus === "ENABLED"
+                    ? "Desativar nesta conta"
+                    : "Ativar nesta conta"}
+                </button>
+              )}
+          </section>
           <ul className="fiscal-capabilities">
             {Object.entries(c.capabilities).map(([op, cap]) => (
               <li key={op}>
@@ -196,20 +235,6 @@ export function FiscalChannelsPanel({
               </li>
             ))}
           </ul>
-          {canManage && editing?.channel.connectionId !== c.connectionId && (
-            <button
-              onClick={() =>
-                setEditing({
-                  channel: c,
-                  invoicingStatus: c.invoicingStatus,
-                  notes: c.notes ?? "",
-                  reason: "",
-                })
-              }
-            >
-              Alterar situação do faturador
-            </button>
-          )}
           {editing?.channel.connectionId === c.connectionId && (
             <form
               className="fiscal-grid"
@@ -218,21 +243,11 @@ export function FiscalChannelsPanel({
                 void save();
               }}
             >
-              <label>
-                Situação
-                <select
-                  value={editing.invoicingStatus}
-                  onChange={(e) =>
-                    setEditing({ ...editing, invoicingStatus: e.target.value })
-                  }
-                >
-                  {Object.entries(invoicingLabel).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <p>
+                {editing.invoicingStatus === "ENABLED"
+                  ? "Ativar a busca automática de notas nesta conta."
+                  : "Desativar a busca automática de notas nesta conta. Use quando ela emite as notas fora do Faturador do marketplace."}
+              </p>
               <label>
                 Observação
                 <input
@@ -260,7 +275,9 @@ export function FiscalChannelsPanel({
                   type="submit"
                   disabled={!editing.reason.trim()}
                 >
-                  Salvar
+                  {editing.invoicingStatus === "ENABLED"
+                    ? "Ativar"
+                    : "Desativar"}
                 </button>
                 <button type="button" onClick={() => setEditing(null)}>
                   Cancelar

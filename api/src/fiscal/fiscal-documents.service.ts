@@ -37,6 +37,7 @@ import {
 import { FiscalProviderRegistry } from './providers/fiscal-provider.registry';
 import { sanitizeProviderText } from './providers/mercado-livre-invoice.mapper';
 import { FiscalDocumentsQueryDto } from './fiscal-documents.dto';
+import { effectiveInvoicingStatus } from './fiscal-invoicing-default';
 
 export type FiscalSyncOutcome = 'FOUND' | 'NOT_FOUND' | 'ERROR' | 'UNSUPPORTED';
 export interface FiscalSyncResult {
@@ -606,6 +607,10 @@ export class FiscalDocumentsService {
           .getRepository(FiscalChannelSetting)
           .findOneBy({ companyId, salesChannelConnectionId: connection.id })
       : null;
+    const invoicing = effectiveInvoicingStatus(
+      provider,
+      setting?.invoicingStatus,
+    );
     const logisticType = shipment[0]?.logisticType ?? null;
     return {
       order: {
@@ -633,7 +638,8 @@ export class FiscalDocumentsService {
         displayName: connection.displayName,
         channelCode: connection.channel.code,
         provider: provider.name,
-        invoicingStatus: setting?.invoicingStatus ?? 'UNKNOWN',
+        invoicingStatus: invoicing.status,
+        invoicingStatusSource: invoicing.source,
       },
       logisticType,
       capabilities: provider.getCapabilities({ logisticType }),
@@ -746,24 +752,27 @@ export class FiscalDocumentsService {
 
   /**
    * Orders worth re-checking: paid, recent, still without a final invoice,
-   * on connections whose seller declared the Faturador enabled.
+   * on connections with the Faturador on: declared ENABLED, or no declaration
+   * on a channel whose invoice lookup is implemented (on by default).
    */
   async reconciliationCandidates(limit: number) {
     return this.db.query<Array<{ companyId: string; orderId: string }>>(
       `SELECT o.company_id AS "companyId", o.id AS "orderId"
          FROM orders o
          JOIN order_fiscal_data f ON f.order_id=o.id AND f.company_id=o.company_id
-         JOIN fiscal_channel_settings s ON s.sales_channel_connection_id=o.sales_channel_connection_id
-              AND s.company_id=o.company_id AND s.invoicing_status='ENABLED'
          JOIN sales_channel_connections c ON c.id=o.sales_channel_connection_id AND c.company_id=o.company_id
               AND c.status='CONNECTED'
+         JOIN sales_channels ch ON ch.id=c.sales_channel_id
+    LEFT JOIN fiscal_channel_settings s ON s.sales_channel_connection_id=c.id AND s.company_id=o.company_id
         WHERE o.payment_status='PAID' AND o.status<>'CANCELED'
           AND f.fiscal_status IN ('NOT_ISSUED','PENDING','WAITING_MARKETPLACE','PROCESSING','ERROR')
           AND COALESCE(o.purchased_at,o.created_at) > now() - interval '30 days'
           AND (f.last_checked_at IS NULL OR f.last_checked_at < now() - interval '20 minutes')
+          AND (s.invoicing_status='ENABLED'
+               OR (COALESCE(s.invoicing_status,'UNKNOWN')='UNKNOWN' AND ch.code::text = ANY($2::text[])))
         ORDER BY f.last_checked_at NULLS FIRST, o.id
         LIMIT $1`,
-      [limit],
+      [limit, this.providers.invoiceQueryChannels()],
     );
   }
 
