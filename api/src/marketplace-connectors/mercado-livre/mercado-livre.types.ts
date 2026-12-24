@@ -30,6 +30,7 @@ export interface MercadoLivreItem {
   id: string;
   title: string;
   status: string;
+  sub_status?: string[];
   price: number;
   currency_id: string;
   available_quantity: number;

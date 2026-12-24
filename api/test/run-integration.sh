@@ -4,7 +4,7 @@
 # Usage: TEST_DATABASE_URL=postgres://user:pass@localhost:5432/postgres npm run test:integration
 set -uo pipefail
 : "${TEST_DATABASE_URL:?Use TEST_DATABASE_URL with a disposable local PostgreSQL}"
-for name in ACCESS AUTH FISCAL KITS OAUTH ORDER PRODUCTS PRODUCT_REMOVAL WEBHOOK; do
+for name in ACCESS AUTH FISCAL KITS LINKS OAUTH ORDER PRODUCTS PRODUCT_REMOVAL WEBHOOK; do
   export "${name}_TEST_DATABASE_URL=$TEST_DATABASE_URL"
 done
 export WEBHOOK_TEST_REDIS_PORT="${WEBHOOK_TEST_REDIS_PORT:-6379}"
@@ -15,6 +15,7 @@ suites=(
   oauth/pkce
   products/removal
   kits/kits
+  links/validate
   orders/marketplace-order
   orders/order-fiscal-data
   webhooks/webhooks

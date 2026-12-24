@@ -29,6 +29,7 @@ import { MarketplaceNotification } from '../marketplace-connectors/mercado-livre
 import { MERCADO_LIVRE_QUEUE } from '../marketplace-connectors/mercado-livre/mercado-livre.jobs';
 import { MercadoLivreSyncService } from '../marketplace-connectors/mercado-livre/mercado-livre-sync.service';
 import { MercadoLivreProcessor } from '../marketplace-connectors/mercado-livre/mercado-livre.processor';
+import { MercadoLivreListingRefreshService } from '../marketplace-connectors/mercado-livre/mercado-livre-listing-refresh.service';
 import { MercadoLivreWebhookService } from '../marketplace-connectors/mercado-livre/mercado-livre-webhook.service';
 import { MercadoLivreWebhookController } from '../marketplace-connectors/mercado-livre/mercado-livre-webhook.controller';
 import { MercadoLivreOperationsService } from '../marketplace-connectors/mercado-livre/mercado-livre-operations.service';
@@ -111,6 +112,7 @@ import { MarketplaceOrderAdminController } from '../marketplace-connectors/order
     MercadoLivreIntegrationService,
     MercadoLivreSyncService,
     MercadoLivreProcessor,
+    MercadoLivreListingRefreshService,
     MercadoLivreWebhookService,
     MarketplaceWebhookService,
     MercadoLivreWebhookAdapter,
@@ -135,6 +137,7 @@ import { MarketplaceOrderAdminController } from '../marketplace-connectors/order
     MarketplaceConnectorRegistry,
     MercadoLivreIntegrationService,
     MercadoLivreApiClient,
+    MercadoLivreListingRefreshService,
   ],
 })
 export class SalesChannelsModule {}

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CompaniesModule } from '../companies/companies.module';
 import { MarketplaceListing } from '../marketplace-connectors/mercado-livre/entities/marketplace-listing.entity';
+import { SalesChannelsModule } from '../sales-channels/sales-channels.module';
 import { Product } from '../products/entities/product.entity';
 import { MarketplaceLinkSuggestionService } from './marketplace-link-suggestion.service';
 import { ProductMarketplaceLinkAudit } from './entities/product-marketplace-link-audit.entity';
@@ -22,6 +23,7 @@ import { ProductMarketplaceLinksService } from './product-marketplace-links.serv
       Product,
     ]),
     CompaniesModule,
+    SalesChannelsModule,
   ],
   controllers: [
     ProductMarketplaceLinksController,

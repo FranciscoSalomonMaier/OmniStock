@@ -84,9 +84,13 @@ function LinksForCompany() {
     setBusy(true);
     setMessage("");
     try {
-      await marketplaceLinkService.validate(item.id);
+      const { lastValidation } = await marketplaceLinkService.validate(item.id);
       await load();
-      setMessage("Validação concluída. Confira o resultado no vínculo.");
+      setMessage(
+        lastValidation.status === "VALID"
+          ? `SKU ${item.product.sku} validado.`
+          : `Validação do SKU ${item.product.sku} concluída com pendência. Confira o motivo no vínculo.`,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Falha ao validar vínculo.");
     } finally {
@@ -230,6 +234,13 @@ function LinksForCompany() {
                           {item.lastValidation.message}
                         </small>
                       )}
+                      <small>
+                        Dados do anúncio de{" "}
+                        {new Date(item.listing.lastSyncedAt).toLocaleString(
+                          "pt-BR",
+                          { dateStyle: "short", timeStyle: "short" },
+                        )}
+                      </small>
                     </td>
                     <td>
                       <div className="ml-row-actions">
