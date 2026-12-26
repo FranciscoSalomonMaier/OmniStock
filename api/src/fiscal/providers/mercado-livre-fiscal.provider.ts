@@ -14,6 +14,7 @@ import {
   XmlDownloadInput,
   XmlDownloadProvider,
 } from './fiscal-provider.contracts';
+import { mercadoLivreShipmentRelease } from './mercado-livre-shipment-release';
 import { mapMercadoLivreInvoice } from './mercado-livre-invoice.mapper';
 import { MAX_NFE_XML_BYTES } from '../nfe-xml';
 
@@ -104,6 +105,15 @@ export class MercadoLivreFiscalProvider
           .map((i) => String(i.order_id)),
       ),
     ];
+  }
+
+  /** GET only. The invoice option appears once the shipment is released. */
+  async shipmentRelease(
+    input: Parameters<IssuanceCheckProvider['shipmentRelease']>[0],
+  ) {
+    return mercadoLivreShipmentRelease(
+      await this.api.getShipment(input.accessToken, input.externalShipmentId),
+    );
   }
 
   /** GET only (envio-dos-dados-fiscais, can_invoice). */

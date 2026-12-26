@@ -371,6 +371,7 @@ Mostra se um pedido poderia ter a nota pedida e o que falta. Não existe rota, b
 | Pagamento aprovado e pedido não cancelado | Omni |
 | Conta conectada e faturador não desativado | Omni |
 | Tipo de envio conhecido e fora do Full | Omni |
+| Mercado Livre já liberou o envio para nota | `GET /shipments/{id}`: só `invoice_pending` conta como liberado; `buffered` aguarda até `lead_time.buffering.date` |
 | Ainda não há nota | `GET /users/{id}/invoices/orders/{order}` (mesma consulta do botão, registrada no histórico) |
 | Todos os pedidos do mesmo envio estão no Omni, pagos e sem nota | `GET /shipments/{id}/items` |
 | Anúncios com dados fiscais completos | `GET /can_invoice/items/{item}` ou `/variations/{variation}` |
@@ -378,6 +379,6 @@ Mostra se um pedido poderia ter a nota pedida e o que falta. Não existe rota, b
 - Um impedimento já conhecido no Omni encerra a conferência sem chamar o Mercado Livre.
 - Falha ou resposta incompleta do Mercado Livre aparece como "não foi possível conferir" e o pedido nunca fica como pronto.
 - "Pronto" vale para o momento da conferência e não garante a autorização da SEFAZ. O resultado não é gravado.
-- A permissão do aplicativo para `can_invoice` ainda não foi confirmada em produção. Sem ela, a conferência dos anúncios mostra a recusa do Mercado Livre.
+- `can_invoice` funcionou com a conta real em 2026-12-26, com a permissão atual do aplicativo. Ele fala só do anúncio; quem diz se a venda foi liberada é o envio.
 - Telas: seção Fiscal do pedido e **Fiscal > Pedidos sem nota** (`/fiscal/issuance`). Conferir exige `fiscal.documents.sync`; ver a lista, `fiscal.documents.read`.
 - Sem migration.

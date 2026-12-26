@@ -25,6 +25,7 @@ describe('fiscal module safety rails', () => {
     const allowed = new Set([
       'getOrderInvoice',
       'getInvoiceXml',
+      'getShipment',
       'getShipmentItems',
       'getCanInvoice',
     ]);

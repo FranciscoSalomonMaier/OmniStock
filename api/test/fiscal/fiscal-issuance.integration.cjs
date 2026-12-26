@@ -144,6 +144,7 @@ let db;
   } = require('../../src/marketplace-connectors/core/marketplace-errors');
   const invoices = new Map(),
     shipments = new Map(),
+    releases = new Map(),
     listings = new Map();
   let calls = [];
   const answer = (map, key, fallback) => {
@@ -160,6 +161,15 @@ let db;
         id,
         new E('RESOURCE_NOT_FOUND', 'not found', false, 404),
       );
+    },
+    getShipment: async (_t, id) => {
+      calls.push('release:' + id);
+      return answer(releases, id, {
+        id: 1,
+        status: 'ready_to_ship',
+        substatus: 'invoice_pending',
+        logistic: { type: 'xd_drop_off' },
+      });
     },
     getShipmentItems: async (_t, id) => {
       calls.push('shipment:' + id);
@@ -206,18 +216,54 @@ let db;
   const ready = await order('1001', { variation: '77' });
   let r = await check(ready);
   ok(
-    r.situation === 'READY' && r.checks.length === 6 && r.checkedAt,
+    r.situation === 'READY' && r.checks.length === 7 && r.checkedAt,
     'paid order outside Full with everything confirmed is ready',
   );
   ok(
-    calls.join() === 'invoice:1001,shipment:S1001,listing:MLB1/77',
-    'only the three documented reads are made, by variation',
+    calls.join() ===
+      'invoice:1001,release:S1001,shipment:S1001,listing:MLB1/77',
+    'only the four documented reads are made, by variation',
   );
   r = await check(ready);
   ok(
     r.situation === 'READY' && !calls.includes('invoice:1001'),
     'an immediate repeat reuses the invoice lookup',
   );
+
+  const held = (date) => ({
+    id: 1,
+    status: 'pending',
+    substatus: 'buffered',
+    logistic: { type: 'xd_drop_off' },
+    lead_time: { buffering: { date } },
+  });
+  for (const [date, shown] of [
+    ['2027-01-04T00:00:00.000-03:00', 'Previsão: 04/01/2027.'],
+    ['2027-01-04T00:00:00.000Z', 'Previsão: 04/01/2027.'],
+    ['2027-01-05T01:30:00.000Z', 'Previsão: 04/01/2027.'],
+    [null, 'para nota.'],
+  ]) {
+    releases.set('S1001', held(date));
+    r = await check(ready);
+    ok(
+      r.situation === 'WAITING' &&
+        r.of('RELEASE').status === 'WAITING' &&
+        r.of('RELEASE').message.endsWith(shown),
+      `held shipment (${date}) waits and is not ready`,
+    );
+  }
+  releases.set('S1001', { id: 1, status: 'shipped' });
+  ok(
+    (await check(ready)).situation === 'BLOCKED',
+    'shipment past the invoice step is not ready',
+  );
+  releases.set('S1001', new E('PROVIDER_UNAVAILABLE', 'fora do ar', true, 503));
+  r = await check(ready);
+  ok(
+    r.situation === 'TO_CHECK' && r.of('RELEASE').status === 'UNKNOWN',
+    'failed shipment lookup never counts as ready',
+  );
+  releases.delete('S1001');
 
   for (const [id, options, code] of [
     ['1002', { payment: 'PENDING' }, 'PAYMENT'],

@@ -13,6 +13,7 @@ import {
   issuanceSituation,
   localIssuanceChecks,
   paymentCheck,
+  releaseCheck,
 } from './fiscal-issuance-checks';
 import { FiscalSyncSource } from './fiscal-sync.jobs';
 import {
@@ -151,9 +152,8 @@ export class FiscalIssuanceService {
     row = await this.row(companyId, orderId);
     checks = [
       ...localIssuanceChecks(row).filter(
-        (c) => !['INVOICE', 'CART', 'LISTINGS'].includes(c.code),
+        (c) => !['RELEASE', 'INVOICE', 'CART', 'LISTINGS'].includes(c.code),
       ),
-      invoice,
     ];
     const connection = await this.db
       .getRepository(SalesChannelConnection)
@@ -167,15 +167,32 @@ export class FiscalIssuanceService {
     } catch (error) {
       const message = this.reason(error);
       checks.push(
+        issuanceCheck('RELEASE', 'UNKNOWN', message),
+        invoice,
         issuanceCheck('CART', 'UNKNOWN', message),
         issuanceCheck('LISTINGS', 'UNKNOWN', message),
       );
       return this.view(row, checks, new Date());
     }
+    checks.push(await this.release(row.shipmentId!, provider, ask), invoice);
     const cart = await this.cart(companyId, row, provider, ask);
     checks.push(cart.check);
     checks.push(await this.listings(companyId, cart.orderIds, provider, ask));
     return this.view(row, checks, new Date());
+  }
+
+  private async release(
+    externalShipmentId: string,
+    provider: IssuanceCheckProvider,
+    ask: { accountId: string; accessToken: string },
+  ) {
+    try {
+      return releaseCheck(
+        await provider.shipmentRelease({ ...ask, externalShipmentId }),
+      );
+    } catch (error) {
+      return issuanceCheck('RELEASE', 'UNKNOWN', this.reason(error));
+    }
   }
 
   private async confirmNoInvoice(

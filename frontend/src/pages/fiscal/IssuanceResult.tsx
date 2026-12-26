@@ -4,13 +4,21 @@ import "./issuance.css";
 const situationLabel: Record<IssuanceView["situation"], string> = {
   READY: "Pronto para nota",
   BLOCKED: "Falta resolver",
+  WAITING: "Aguardando liberação",
   TO_CHECK: "Falta conferir",
   NOT_APPLICABLE: "Não precisa emitir",
 };
-const mark = { OK: "✓", BLOCKED: "✕", PENDING: "○", UNKNOWN: "?" };
+const mark = {
+  OK: "✓",
+  BLOCKED: "✕",
+  WAITING: "◷",
+  PENDING: "○",
+  UNKNOWN: "?",
+};
 const markLabel = {
   OK: "Certo",
   BLOCKED: "Falta resolver",
+  WAITING: "Aguardando o Mercado Livre",
   PENDING: "Falta conferir",
   UNKNOWN: "Não foi possível conferir",
 };

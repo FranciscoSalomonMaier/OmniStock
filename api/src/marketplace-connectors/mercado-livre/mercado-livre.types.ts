@@ -98,6 +98,8 @@ export interface MercadoLivreShipment {
   sender_id?: number;
   receiver_id?: number;
   date_last_updated?: string;
+  /** `buffering.date`: when the marketplace releases a held shipment. */
+  lead_time?: { buffering?: { date?: string | null } | null } | null;
   shipping_option?: { estimated_delivery_time?: { date?: string } };
 }
 
