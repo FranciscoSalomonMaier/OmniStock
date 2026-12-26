@@ -27,6 +27,7 @@ import {
   lockFiscalOrder,
   withdrawHomologationProjection,
 } from './fiscal-projection';
+import { settleIssuanceAttempt } from './fiscal-issuance-attempts';
 import { FiscalChannelSetting } from './entities/fiscal-channel-setting.entity';
 import { FiscalCredentials } from './fiscal-credentials';
 import { FiscalSyncSource, FiscalXmlScheduler } from './fiscal-sync.jobs';
@@ -59,6 +60,8 @@ interface SyncOptions {
   correlationId?: string;
   /** Job mode: rethrow retryable provider errors so the queue retries. */
   throwRetryable?: boolean;
+  /** The invoice is the answer to a request made by Omni. */
+  issued?: boolean;
 }
 
 /** Statuses where an order still has no invoice. */
@@ -184,11 +187,20 @@ export class FiscalDocumentsService {
         correlationId,
       ),
     );
+    await this.requestXml(companyId, result, options.source);
+    return result;
+  }
+
+  private async requestXml(
+    companyId: string,
+    result: FiscalSyncResult,
+    source: FiscalSyncSource,
+  ) {
     if (result.xmlPending && result.documentId && this.xmlScheduler)
       // The XML is fetched by the queue; a scheduling failure is retried by
       // the periodic scan and never fails the invoice query.
       await this.xmlScheduler
-        .scheduleXml(companyId, result.documentId, options.source)
+        .scheduleXml(companyId, result.documentId, source)
         .catch((error: unknown) =>
           this.log.warn({
             event: 'fiscal.xml.schedule_failed',
@@ -197,7 +209,43 @@ export class FiscalDocumentsService {
             error: error instanceof Error ? error.name : 'unknown',
           }),
         );
-    return result;
+  }
+
+  /**
+   * Records the invoice the marketplace returned to a request by Omni, for
+   * every order it covers, through the same path as a queried invoice.
+   */
+  async recordIssued(
+    companyId: string,
+    orderIds: string[],
+    invoice: NormalizedInvoice,
+    options: SyncOptions,
+  ) {
+    const correlationId = options.correlationId ?? randomUUID();
+    const orders: Order[] = [];
+    for (const id of [...orderIds].sort())
+      orders.push(await this.loadOrder(companyId, id));
+    const connection = await this.connectionOf(orders[0]);
+    if (!connection) throw new NotFoundException('Conexão não encontrada.');
+    const provider = this.providers.get(connection.channel?.code);
+    const results = await this.db.transaction(async (m) => {
+      const done: FiscalSyncResult[] = [];
+      for (const order of orders)
+        done.push(
+          await this.apply(
+            m,
+            order,
+            connection,
+            provider.name,
+            invoice,
+            { ...options, issued: true },
+            correlationId,
+          ),
+        );
+      return done;
+    });
+    await this.requestXml(companyId, results[0], options.source);
+    return results[0];
   }
 
   private async lockOrder(m: EntityManager, order: Order) {
@@ -455,6 +503,7 @@ export class FiscalDocumentsService {
     if (
       previousDocStatus !== doc.status ||
       options.source === FiscalSyncSource.MANUAL ||
+      options.issued ||
       !accepted
     )
       await this.event(m, {
@@ -466,7 +515,9 @@ export class FiscalDocumentsService {
           ? 'REGRESSION_IGNORED'
           : previousDocStatus !== doc.status
             ? 'STATUS_CHANGED'
-            : 'QUERIED',
+            : options.issued
+              ? 'ISSUE_ANSWERED'
+              : 'QUERIED',
         previousStatus: previousDocStatus,
         newStatus: accepted ? doc.status : invoice.status,
         details: {
@@ -476,6 +527,8 @@ export class FiscalDocumentsService {
         performedBy: options.userId ?? null,
         correlationId,
       });
+    if (!doc.transactionType || doc.transactionType === 'sale')
+      await settleIssuanceAttempt(m, order.companyId, order.id, invoice);
     // A homologation invoice has no fiscal value: kept, never projected, and
     // an earlier projection from it is withdrawn.
     if (doc.environment === FiscalEnvironment.HOMOLOGATION) {
@@ -561,7 +614,7 @@ export class FiscalDocumentsService {
   }
 
   /** Fiscal section of an order: projection, documents, history, capabilities. */
-  async orderView(companyId: string, orderId: string) {
+  async orderView(companyId: string, orderId: string, issuanceEnabled = false) {
     const order = await this.loadOrder(companyId, orderId);
     const [fiscal, documents, events, shipment, connection] = await Promise.all(
       [
@@ -642,7 +695,10 @@ export class FiscalDocumentsService {
         invoicingStatusSource: invoicing.source,
       },
       logisticType,
-      capabilities: provider.getCapabilities({ logisticType }),
+      capabilities: provider.getCapabilities({
+        logisticType,
+        issuanceEnabled,
+      }),
       documents: documents.map((d) => this.documentView(d)),
       events: events.map((e) => ({
         id: e.id,

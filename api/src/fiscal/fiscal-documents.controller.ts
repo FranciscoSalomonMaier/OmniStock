@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -22,10 +23,12 @@ import { CurrentMembership } from '../companies/decorators/current-membership.de
 import { CompanyMember } from '../companies/entities/company-member.entity';
 import { CompanyGuard } from '../companies/guards/company.guard';
 import {
+  ConfirmIssuanceDto,
   FiscalDocumentsQueryDto,
   FiscalIssuanceQueryDto,
 } from './fiscal-documents.dto';
 import { FiscalDocumentsService } from './fiscal-documents.service';
+import { FiscalIssuanceRequestService } from './fiscal-issuance-request.service';
 import { FiscalIssuanceService } from './fiscal-issuance.service';
 import { FiscalExceptionFilter } from './fiscal-exception.filter';
 import {
@@ -47,6 +50,7 @@ export class FiscalDocumentsController {
     private documents: FiscalDocumentsService,
     private xml: FiscalXmlService,
     private issuance: FiscalIssuanceService,
+    private issuanceRequests: FiscalIssuanceRequestService,
   ) {}
   /** Authorized NF-e XML of a document of the current company. */
   @Get('documents/:documentId/xml')
@@ -78,11 +82,34 @@ export class FiscalDocumentsController {
   @Get('orders/:orderId')
   @RequireFiscalPermission('fiscal.documents.read')
   @ApiOperation({ summary: 'orderFiscalView' })
-  order(
+  async order(
     @CurrentMembership() m: CompanyMember,
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ) {
-    return this.documents.orderView(m.companyId, orderId);
+    const issuance = await this.issuanceRequests.status(m.companyId, orderId);
+    return {
+      ...(await this.documents.orderView(
+        m.companyId,
+        orderId,
+        issuance.enabled,
+      )),
+      issuance,
+    };
+  }
+  /**
+   * Issues a REAL invoice at the marketplace. Refused unless the general and
+   * the account switches are on; both are off by default.
+   */
+  @Post('orders/:orderId/issue')
+  @HttpCode(200)
+  @RequireFiscalPermission('fiscal.documents.issue')
+  @ApiOperation({ summary: 'issueOrderInvoice' })
+  issue(
+    @CurrentMembership() m: CompanyMember,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() d: ConfirmIssuanceDto,
+  ) {
+    return this.issuanceRequests.request(m.companyId, orderId, m.userId, d);
   }
   /** Paid orders without invoice and what Omni already knows about each. */
   @Get('issuance')

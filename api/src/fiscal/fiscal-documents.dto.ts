@@ -1,5 +1,8 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsDateString,
   IsIn,
   IsInt,
@@ -13,6 +16,19 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { FiscalStatus } from '../orders/enums/order.enums';
 
+/** What the person saw and confirmed; must still match at the time to send. */
+export class ConfirmIssuanceDto {
+  @ApiProperty({ type: [String], description: 'Pedidos cobertos pela nota' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsUUID(undefined, { each: true })
+  orderIds!: string[];
+  @ApiProperty({ example: '26.78' })
+  @IsString()
+  @Matches(/^\d{1,13}\.\d{2}$/)
+  totalAmount!: string;
+}
 export class FiscalIssuanceQueryDto {
   @ApiProperty({ required: false })
   @IsOptional()

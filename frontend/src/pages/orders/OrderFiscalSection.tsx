@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../services/api";
 import { IssuanceResult } from "../fiscal/IssuanceResult";
+import { IssueInvoice, LastIssuanceRequest } from "../fiscal/IssuanceRequest";
 import {
   capabilityLabel,
   checkIssuance,
@@ -17,6 +18,7 @@ import {
   orderFiscal,
   sourceLabel,
   syncOrderFiscal,
+  type IssuanceOutcome,
   type IssuanceView,
   type OrderFiscalView,
 } from "../fiscal/fiscal-documents";
@@ -51,6 +53,8 @@ export function OrderFiscalSection({
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [lastCheck, setLastCheck] = useState<IssuanceView | null>(null),
+    // Kept apart because reloading the order clears `error`.
+    [issueError, setIssueError] = useState(""),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -106,6 +110,7 @@ export function OrderFiscalSection({
     setError("");
     try {
       setLastCheck(await checkIssuance(orderId));
+      setIssueError("");
       setRevision((n) => n + 1);
       onChanged();
     } catch (e) {
@@ -113,6 +118,25 @@ export function OrderFiscalSection({
     } finally {
       setBusy(false);
     }
+  }
+  function issued(result: IssuanceOutcome) {
+    setError("");
+    setIssueError("");
+    setNotice(
+      result.outcome === "NOT_READY"
+        ? "Nada foi enviado: a situação do pedido mudou. Veja o que falta."
+        : "",
+    );
+    setLastCheck(result.outcome === "NOT_READY" ? result.view : null);
+    setRevision((n) => n + 1);
+    onChanged();
+  }
+  function issueFailed(message: string) {
+    setNotice("");
+    setIssueError(message);
+    // The person must check again before another request.
+    setLastCheck(null);
+    setRevision((n) => n + 1);
   }
   async function download(doc: { id: string; accessKey: string | null }) {
     setBusy(true);
@@ -155,6 +179,7 @@ export function OrderFiscalSection({
     !["AUTHORIZED", "PROCESSING", "CANCELED"].includes(status);
   // The page may be reused for another order.
   const issuance = lastCheck?.order.id === orderId ? lastCheck : null;
+  const attempt = view.issuance?.attempt ?? null;
   const xmlReady = (d: { status: string; accessKey: string | null }) =>
     !!d.accessKey && ["AUTHORIZED", "CANCELED"].includes(d.status);
 
@@ -190,6 +215,11 @@ export function OrderFiscalSection({
       )}
       {notice && <p role="status">{notice}</p>}
       {error && <p className="form-error">{error}</p>}
+      {issueError && (
+        <p className="order-issue ERROR" role="alert">
+          {issueError}
+        </p>
+      )}
 
       {view.channel ? (
         <p>
@@ -312,12 +342,14 @@ export function OrderFiscalSection({
         </>
       )}
 
+      {attempt && <LastIssuanceRequest attempt={attempt} />}
+
       {(canCheck || issuance) && (
         <div className="issuance-box">
           <h3>Este pedido pode ter nota?</h3>
           <p className="muted">
             O Omni confere o pedido no Mercado Livre e mostra o que falta.
-            Nenhuma nota é emitida.
+            Conferir não emite nota.
           </p>
           {issuance && <IssuanceResult view={issuance} />}
           {canCheck && (
@@ -329,22 +361,39 @@ export function OrderFiscalSection({
                   : "Conferir pedido"}
             </button>
           )}
+          {issuance?.canIssue &&
+            issuance.invoice &&
+            can("fiscal.documents.issue") && (
+              <IssueInvoice
+                orderId={orderId}
+                invoice={issuance.invoice}
+                disabled={busy}
+                onDone={issued}
+                onError={issueFailed}
+              />
+            )}
         </div>
       )}
 
       <h3>Ações no marketplace</h3>
       <p className="muted">
-        O Omni não emite, cancela nem corrige notas. Essas ações são feitas no
-        marketplace:
+        {view.issuance?.enabled
+          ? "O Omni não cancela nem corrige notas. Essas ações são feitas no marketplace:"
+          : "O Omni não emite, cancela nem corrige notas. Essas ações são feitas no marketplace:"}
       </p>
       <ul className="order-fiscal-guidance">
         {GUIDED.map((op) => {
           const c = view.capabilities[op];
-          if (!c) return null;
+          // Issuing leaves this list once it is done on this page.
+          if (!c || (op === "REQUEST_ISSUANCE" && c.implemented)) return null;
           return (
             <li key={op}>
               <strong>{capabilityLabel[op]}</strong>{" "}
-              <span className="order-badge">{capabilityModeLabel[c.mode]}</span>
+              <span className="order-badge">
+                {c.mode === "API" && !c.implemented
+                  ? capabilityModeLabel.MANUAL
+                  : capabilityModeLabel[c.mode]}
+              </span>
               {c.guidance && <span> {c.guidance}</span>}
               {c.reference && (
                 <>

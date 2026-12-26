@@ -50,6 +50,8 @@ export interface FiscalCapabilityContext {
    * `fulfillment`, `cross_docking`). Null when unknown.
    */
   logisticType: string | null;
+  /** Both issuance switches are on for the account. */
+  issuanceEnabled?: boolean;
 }
 
 /**
@@ -174,3 +176,24 @@ export const canCheckIssuance = (
   p: FiscalProvider,
 ): p is IssuanceCheckProvider =>
   typeof (p as Partial<IssuanceCheckProvider>).canInvoiceListing === 'function';
+
+/**
+ * INVOICE: the marketplace created it, in whatever status. REFUSED: it
+ * answered that nothing was created. UNCERTAIN: anything else, including no
+ * answer; the invoice may exist.
+ */
+export type IssuanceAnswer =
+  | { outcome: 'INVOICE'; invoice: NormalizedInvoice }
+  | { outcome: 'REFUSED' | 'UNCERTAIN'; code: string; message: string };
+
+/** Optional contract: providers that issue real invoices. */
+export interface IssuanceProvider extends FiscalProvider {
+  /** One invoice for all the orders. Sends at most one request; never throws
+   * after sending. */
+  requestIssuance(
+    input: ProviderAsk & { externalOrderIds: string[] },
+  ): Promise<IssuanceAnswer>;
+}
+
+export const canRequestIssuance = (p: FiscalProvider): p is IssuanceProvider =>
+  typeof (p as Partial<IssuanceProvider>).requestIssuance === 'function';

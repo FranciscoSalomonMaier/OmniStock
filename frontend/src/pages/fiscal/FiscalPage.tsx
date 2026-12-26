@@ -264,10 +264,7 @@ function FiscalContent({ section }: { section: string }) {
                   Nenhuma sequência ativa. Configure o estabelecimento e a NF-e.
                 </p>
               )}
-              <p>
-                Prontidão técnica não é garantia de conformidade fiscal. Este
-                módulo não emite notas.
-              </p>
+              <p>Prontidão técnica não é garantia de conformidade fiscal.</p>
             </>
           )}
           {["establishments", "document-settings", "tax-rules"].includes(

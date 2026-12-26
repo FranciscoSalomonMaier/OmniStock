@@ -7,6 +7,8 @@ export enum FiscalSyncSource {
   BACKFILL = 'BACKFILL',
   /** Lookup made by the user's pre-issuance check. */
   ISSUANCE_CHECK = 'ISSUANCE_CHECK',
+  /** Invoice requested by a person in Omni. */
+  ISSUANCE = 'ISSUANCE',
 }
 export interface SyncOrderInvoiceJob {
   companyId: string;
@@ -27,5 +29,15 @@ export abstract class FiscalXmlScheduler {
     companyId: string,
     documentId: string,
     source: FiscalSyncSource,
+  ): Promise<unknown>;
+}
+
+/** Schedules an invoice lookup (read only) outside the request. */
+export abstract class FiscalLookupScheduler {
+  abstract enqueue(
+    companyId: string,
+    orderId: string,
+    source: FiscalSyncSource,
+    delay?: number,
   ): Promise<unknown>;
 }

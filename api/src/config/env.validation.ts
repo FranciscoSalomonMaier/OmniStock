@@ -127,6 +127,8 @@ export const envValidationSchema = Joi.object({
   ORDER_SYNC_ENABLED: Joi.boolean().default(true),
   ORDER_SYNC_CRON: Joi.string().default('*/5 * * * *'),
   FISCAL_SYNC_ENABLED: Joi.boolean().default(true),
+  /** Real invoices: off unless explicitly turned on. */
+  FISCAL_ISSUANCE_ENABLED: Joi.boolean().default(false),
   FISCAL_SYNC_CRON: Joi.string().default('*/15 * * * *'),
   FISCAL_STORAGE_DIR: Joi.string().allow('').optional(),
   ORDER_SYNC_OVERLAP_MINUTES: Joi.number().integer().min(1).default(10),

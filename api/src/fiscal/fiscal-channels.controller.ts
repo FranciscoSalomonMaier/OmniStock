@@ -23,6 +23,7 @@ import {
   FiscalChannelQueryDto,
   MarketplaceProductsQueryDto,
   UpdateFiscalChannelDto,
+  UpdateFiscalIssuanceDto,
 } from './fiscal-channels.dto';
 import { FiscalChannelsService } from './fiscal-channels.service';
 import { FiscalExceptionFilter } from './fiscal-exception.filter';
@@ -67,6 +68,17 @@ export class FiscalChannelsController {
     @Body() d: UpdateFiscalChannelDto,
   ) {
     return this.channels.update(m.companyId, m.userId, id, d);
+  }
+  /** Account switch of the issuance. Only works with the general one on. */
+  @Put('channels/:connectionId/issuance')
+  @RequireFiscalPermission('fiscal.documents.issue')
+  @ApiOperation({ summary: 'updateFiscalChannelIssuance' })
+  updateIssuance(
+    @CurrentMembership() m: CompanyMember,
+    @Param('connectionId', ParseUUIDPipe) id: string,
+    @Body() d: UpdateFiscalIssuanceDto,
+  ) {
+    return this.channels.updateIssuance(m.companyId, m.userId, id, d);
   }
   @Get('marketplace-products')
   @RequireFiscalPermission('fiscal.products.read')

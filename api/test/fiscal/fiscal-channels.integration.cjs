@@ -160,6 +160,7 @@ let db, httpApp;
   const channels = new FiscalChannelsService(
     fiscal,
     new FiscalProviderRegistry(new MercadoLivreFiscalProvider({})),
+    { on: false },
   );
 
   // Products linked to listings.

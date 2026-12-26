@@ -12,7 +12,13 @@ import {
   FiscalSyncQueueService,
   FiscalSyncScheduleService,
 } from './fiscal-sync.processor';
-import { FISCAL_SYNC_QUEUE, FiscalXmlScheduler } from './fiscal-sync.jobs';
+import {
+  FISCAL_SYNC_QUEUE,
+  FiscalLookupScheduler,
+  FiscalXmlScheduler,
+} from './fiscal-sync.jobs';
+import { FiscalIssuanceRequestService } from './fiscal-issuance-request.service';
+import { FiscalIssuanceSwitch } from './fiscal-issuance-switch';
 import { FiscalIssuanceService } from './fiscal-issuance.service';
 import { FiscalXmlService } from './fiscal-xml.service';
 import { FiscalStorageService } from './fiscal-storage.service';
@@ -49,9 +55,12 @@ import { MercadoLivreFiscalProvider } from './providers/mercado-livre-fiscal.pro
     FiscalChannelsService,
     FiscalDocumentsService,
     FiscalIssuanceService,
+    FiscalIssuanceSwitch,
+    FiscalIssuanceRequestService,
     { provide: FiscalCredentials, useClass: MarketplaceFiscalCredentials },
     FiscalSyncQueueService,
     { provide: FiscalXmlScheduler, useExisting: FiscalSyncQueueService },
+    { provide: FiscalLookupScheduler, useExisting: FiscalSyncQueueService },
     FiscalStorageService,
     FiscalXmlService,
     FiscalSyncScheduleService,

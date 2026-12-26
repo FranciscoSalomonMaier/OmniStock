@@ -105,9 +105,8 @@ export function FiscalDocumentsPanel({
   return (
     <>
       <p>
-        Notas encontradas nos marketplaces. O Omni só consulta e guarda o XML;
-        emissão, cancelamento e carta de correção são feitos no painel do
-        marketplace.
+        Notas encontradas nos marketplaces. O Omni consulta e guarda o XML;
+        cancelamento e carta de correção são feitos no painel do marketplace.
       </p>
       <form
         className="fiscal-filters"

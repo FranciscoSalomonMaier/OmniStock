@@ -35,6 +35,7 @@
     "test:fiscal:channels": "node test/fiscal/fiscal-channels.integration.cjs",
     "test:fiscal:documents": "node test/fiscal/fiscal-documents.integration.cjs",
     "test:fiscal:issuance": "node test/fiscal/fiscal-issuance.integration.cjs",
+    "test:fiscal:issue": "node test/fiscal/fiscal-issue.integration.cjs",
     "test:fiscal:xml": "node test/fiscal/fiscal-xml.integration.cjs",
     "test:integration": "bash test/run-integration.sh",
     "test:orders:fiscal": "npm run build && node test/orders/order-fiscal-data.integration.cjs",

@@ -10,12 +10,17 @@ import {
   FiscalOperation as Op,
   InvoiceQueryInput,
   InvoiceQueryProvider,
+  IssuanceAnswer,
   IssuanceCheckProvider,
+  IssuanceProvider,
   XmlDownloadInput,
   XmlDownloadProvider,
 } from './fiscal-provider.contracts';
 import { mercadoLivreShipmentRelease } from './mercado-livre-shipment-release';
-import { mapMercadoLivreInvoice } from './mercado-livre-invoice.mapper';
+import {
+  mapMercadoLivreInvoice,
+  sanitizeProviderText,
+} from './mercado-livre-invoice.mapper';
 import { MAX_NFE_XML_BYTES } from '../nfe-xml';
 
 const DOCS = 'https://developers.mercadolivre.com.br/pt_br';
@@ -36,13 +41,18 @@ export const ML_XML_IMPORT_LOGISTICS: readonly string[] = [
 const PANEL = 'no painel do Mercado Livre (Faturamento > Notas fiscais)';
 
 /**
- * Mercado Livre Faturador, as documented on 2026-12-18. Only read operations
- * are implemented (invoice query and authorized XML download). Write operations (issuing, fiscal data of listings, XML
- * import) stay not implemented until explicitly approved.
+ * Mercado Livre Faturador. Reads: invoice query, authorized XML and the checks
+ * before issuing. The only write is `requestIssuance`, which stays off until
+ * both switches are on (see FiscalIssuanceRequestService). Fiscal data of
+ * listings, XML import, cancellation and correction are not implemented.
  */
 @Injectable()
 export class MercadoLivreFiscalProvider
-  implements InvoiceQueryProvider, XmlDownloadProvider, IssuanceCheckProvider
+  implements
+    InvoiceQueryProvider,
+    XmlDownloadProvider,
+    IssuanceCheckProvider,
+    IssuanceProvider
 {
   readonly channelCode = SalesChannelCode.MERCADO_LIVRE;
   readonly name = 'MERCADO_LIVRE_FATURADOR';
@@ -133,7 +143,89 @@ export class MercadoLivreFiscalProvider
     return status;
   }
 
-  getCapabilities({ logisticType }: FiscalCapabilityContext) {
+  /**
+   * Issues a REAL invoice (api-fiscal-faturamento-de-venda). One POST, never
+   * repeated. Only an answer that rules the invoice out is REFUSED; timeouts,
+   * dropped connections, 5xx, 409 and unreadable answers are UNCERTAIN.
+   */
+  async requestIssuance(
+    input: Parameters<IssuanceProvider['requestIssuance']>[0],
+  ): Promise<IssuanceAnswer> {
+    const ids = input.externalOrderIds.map(Number);
+    if (
+      !ids.length ||
+      ids.some(
+        (id, i) =>
+          !Number.isSafeInteger(id) || String(id) !== input.externalOrderIds[i],
+      )
+    )
+      return {
+        outcome: 'REFUSED',
+        code: 'INVALID_ORDER_ID',
+        message: 'Número de pedido inválido. Nada foi enviado.',
+      };
+    let answer: Awaited<ReturnType<MercadoLivreApiClient['postOrderInvoice']>>;
+    try {
+      answer = await this.api.postOrderInvoice(
+        input.accessToken,
+        input.accountId,
+        ids,
+      );
+    } catch {
+      return {
+        outcome: 'UNCERTAIN',
+        code: 'NO_ANSWER',
+        message: 'O Mercado Livre não respondeu ao pedido de emissão.',
+      };
+    }
+    const { status, body } = answer;
+    const ok = status >= 200 && status < 300;
+    if (ok && body?.id != null)
+      try {
+        return { outcome: 'INVOICE', invoice: mapMercadoLivreInvoice(body) };
+      } catch {
+        // Falls through: an unreadable success is not a refusal.
+      }
+    const errorCode = sanitizeProviderText(body?.error_code, 40);
+    const said = sanitizeProviderText(body?.message, 300);
+    const refused =
+      body?.id == null &&
+      (ok ? !!errorCode : [400, 401, 403, 404, 422, 429].includes(status));
+    if (!refused)
+      return {
+        outcome: 'UNCERTAIN',
+        code: errorCode || `HTTP_${status}`,
+        message:
+          said || `O Mercado Livre deu uma resposta inesperada (${status}).`,
+      };
+    const known: Record<number, string> = {
+      401: 'A conta do Mercado Livre precisa ser reconectada. Nenhuma nota foi criada.',
+      403: 'O aplicativo do Omni não tem permissão para emitir notas nesta conta. Nenhuma nota foi criada.',
+      429: 'O Mercado Livre está limitando os pedidos agora. Nenhuma nota foi criada; tente em alguns minutos.',
+    };
+    return {
+      outcome: 'REFUSED',
+      code: errorCode || `HTTP_${status}`,
+      message:
+        known[status] ??
+        ((await this.issuanceErrorText(input.accessToken, errorCode)) ||
+          said ||
+          'O Mercado Livre recusou a emissão, sem informar o motivo.'),
+    };
+  }
+
+  /** GET only: the marketplace's own explanation of an issuance error. */
+  private async issuanceErrorText(token: string, code: string) {
+    if (!/^[\w-]{1,20}$/.test(code)) return '';
+    try {
+      const e = await this.api.getInvoiceError(token, code);
+      return sanitizeProviderText(e.display_message, 300);
+    } catch {
+      return '';
+    }
+  }
+
+  getCapabilities({ logisticType, issuanceEnabled }: FiscalCapabilityContext) {
     const full = logisticType === ML_FULFILLMENT;
     const caps: FiscalCapabilities = {
       [Op.QUERY_INVOICE]: capability(Mode.API, {
@@ -152,7 +244,10 @@ export class MercadoLivreFiscalProvider
         guidance: `Os dados fiscais dos anúncios são cadastrados ${PANEL} até o Omni enviar esses dados.`,
         reference: REF.fiscalData,
       }),
-      [Op.REQUEST_ISSUANCE]: this.issuance(logisticType),
+      [Op.REQUEST_ISSUANCE]: this.issuance(
+        logisticType,
+        issuanceEnabled ?? false,
+      ),
       [Op.IMPORT_XML]: ML_XML_IMPORT_LOGISTICS.includes(logisticType ?? '')
         ? capability(Mode.API, {
             guidance: `Para nota emitida fora do Mercado Livre, importe o XML ${PANEL}.`,
@@ -174,7 +269,7 @@ export class MercadoLivreFiscalProvider
     return caps;
   }
 
-  private issuance(logisticType: string | null) {
+  private issuance(logisticType: string | null, enabled: boolean) {
     if (logisticType === ML_FULFILLMENT)
       return capability(Mode.AUTOMATIC, {
         guidance:
@@ -187,7 +282,10 @@ export class MercadoLivreFiscalProvider
         reference: REF.issuing,
       });
     return capability(Mode.API, {
-      guidance: `Emita a nota ${PANEL}.`,
+      implemented: enabled,
+      guidance: enabled
+        ? 'Emita a nota na tela do pedido, depois da conferência.'
+        : `Emita a nota ${PANEL}.`,
       reference: REF.issuing,
     });
   }

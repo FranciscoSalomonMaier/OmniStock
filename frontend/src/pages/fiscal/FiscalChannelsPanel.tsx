@@ -19,6 +19,8 @@ interface ChannelView {
   notes: string | null;
   declaredAt: string | null;
   version: number | null;
+  /** Missing while the server still runs the previous version. */
+  issuance?: { available: boolean; enabled: boolean };
   capabilities: Record<string, FiscalCapability>;
 }
 interface ProductRow {
@@ -77,6 +79,10 @@ export function FiscalChannelsPanel({
       channel: ChannelView;
       invoicingStatus: string;
       notes: string;
+      reason: string;
+    } | null>(null),
+    [issuing, setIssuing] = useState<{
+      channel: ChannelView;
       reason: string;
     } | null>(null),
     [products, setProducts] = useState<ProductRow[]>([]),
@@ -147,13 +153,38 @@ export function FiscalChannelsPanel({
     }
   }
 
+  async function saveIssuing() {
+    if (!issuing) return;
+    const { channel } = issuing;
+    const enabled = !channel.issuance?.enabled;
+    try {
+      await apiRequest(`/fiscal/channels/${channel.connectionId}/issuance`, {
+        method: "PUT",
+        body: JSON.stringify({
+          enabled,
+          reason: issuing.reason.trim(),
+          ...(channel.version ? { expectedVersion: channel.version } : {}),
+        }),
+      });
+      setIssuing(null);
+      setRevision((n) => n + 1);
+      onSaved(
+        enabled
+          ? "Emissão de notas pelo Omni ligada nesta conta."
+          : "Emissão de notas pelo Omni desligada nesta conta.",
+      );
+    } catch (e) {
+      onError(e);
+    }
+  }
+
   return (
     <>
       <p>
         Nas contas do Mercado Livre, o Omni busca sozinho as notas emitidas pelo
         Faturador do marketplace e guarda o XML. A busca vem ativada; desative
         numa conta que emite as notas por outro sistema (ERP próprio ou
-        contador). O Omni só consulta: nada é emitido ou alterado no
+        contador). A busca só consulta: nada é emitido ou alterado no
         marketplace.
       </p>
       <label className="fiscal-inline">
@@ -204,7 +235,8 @@ export function FiscalChannelsPanel({
               lookupAvailable(c) &&
               editing?.channel.connectionId !== c.connectionId && (
                 <button
-                  onClick={() =>
+                  onClick={() => {
+                    setIssuing(null);
                     setEditing({
                       channel: c,
                       invoicingStatus:
@@ -213,8 +245,8 @@ export function FiscalChannelsPanel({
                           : "ENABLED",
                       notes: c.notes ?? "",
                       reason: "",
-                    })
-                  }
+                    });
+                  }}
                 >
                   {c.invoicingStatus === "ENABLED"
                     ? "Desativar nesta conta"
@@ -222,6 +254,77 @@ export function FiscalChannelsPanel({
                 </button>
               )}
           </section>
+          {c.issuance && c.channelCode === "MERCADO_LIVRE" && (
+            <section className="fiscal-autolookup">
+              <div>
+                <strong>Emissão de notas pelo Omni</strong>{" "}
+                <span
+                  className={`fiscal-badge ${c.issuance.enabled ? "" : "homologation"}`}
+                >
+                  {c.issuance.enabled ? "Ligada" : "Desligada"}
+                </span>
+              </div>
+              <small>
+                {c.issuance.enabled
+                  ? "Quem tem permissão pode emitir a nota na tela do pedido, uma de cada vez e com confirmação. Nada é emitido sozinho."
+                  : c.issuance.available
+                    ? "Nenhuma nota é emitida pelo Omni nesta conta. As notas continuam sendo emitidas no Mercado Livre."
+                    : "A emissão ainda não foi liberada no servidor. As notas continuam sendo emitidas no Mercado Livre."}
+              </small>
+              {canManage &&
+                (c.issuance.available || c.issuance.enabled) &&
+                issuing?.channel.connectionId !== c.connectionId && (
+                  <button
+                    onClick={() => {
+                      setEditing(null);
+                      setIssuing({ channel: c, reason: "" });
+                    }}
+                  >
+                    {c.issuance.enabled
+                      ? "Desligar nesta conta"
+                      : "Ligar nesta conta"}
+                  </button>
+                )}
+            </section>
+          )}
+          {issuing?.channel.connectionId === c.connectionId && (
+            <form
+              className="fiscal-grid"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveIssuing();
+              }}
+            >
+              <p>
+                {c.issuance?.enabled
+                  ? "Desligar a emissão de notas pelo Omni nesta conta."
+                  : "Ligar a emissão nesta conta. As notas emitidas pelo Omni são de verdade e vão para a SEFAZ."}
+              </p>
+              <label>
+                Justificativa (obrigatória)
+                <input
+                  required
+                  maxLength={500}
+                  value={issuing.reason}
+                  onChange={(e) =>
+                    setIssuing({ ...issuing, reason: e.target.value })
+                  }
+                />
+              </label>
+              <div className="fiscal-actions">
+                <button
+                  className="primary"
+                  type="submit"
+                  disabled={!issuing.reason.trim()}
+                >
+                  {c.issuance?.enabled ? "Desligar" : "Ligar"}
+                </button>
+                <button type="button" onClick={() => setIssuing(null)}>
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
           <ul className="fiscal-capabilities">
             {Object.entries(c.capabilities).map(([op, cap]) => (
               <li key={op}>

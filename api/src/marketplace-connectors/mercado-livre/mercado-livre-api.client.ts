@@ -7,6 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { MarketplaceConnectorError } from '../core/marketplace-errors';
 import type {
   MercadoLivreInvoice,
+  MercadoLivreIssuanceAnswer,
   MercadoLivreItem,
   MercadoLivreItemSearchResponse,
   MercadoLivreOrder,
@@ -15,6 +16,8 @@ import type {
   MercadoLivreTokenResponse,
   MercadoLivreUserResponse,
 } from './mercado-livre.types';
+/** Issuing waits for the tax authority; giving up early leaves a doubt. */
+const INVOICE_ISSUE_TIMEOUT_MS = 60_000;
 @Injectable()
 export class MercadoLivreApiClient {
   private readonly apiBase: string;
@@ -148,6 +151,45 @@ export class MercadoLivreApiClient {
       chunks.push(Buffer.from(value));
     }
     return Buffer.concat(chunks);
+  }
+  /**
+   * Faturador: asks for ONE real invoice covering the orders.
+   * POST /users/{user_id}/invoices/orders (api-fiscal-faturamento-de-venda).
+   * Sent exactly once: it does not use `request`, whose failures are marked
+   * as retryable. Returns any HTTP answer; throws only when there is none.
+   */
+  async postOrderInvoice(token: string, sellerId: string, orders: number[]) {
+    const controller = new AbortController(),
+      timer = setTimeout(() => controller.abort(), INVOICE_ISSUE_TIMEOUT_MS);
+    try {
+      const response = await fetch(
+        `${this.apiBase}/users/${encodeURIComponent(sellerId)}/invoices/orders`,
+        {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            accept: 'application/json',
+            'content-type': 'application/json',
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ orders }),
+          signal: controller.signal,
+        },
+      );
+      const body = (await response
+        .json()
+        .catch(() => null)) as MercadoLivreIssuanceAnswer | null;
+      return { status: response.status, body };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  /** Faturador: what an issuance error code means (read only). */
+  getInvoiceError(token: string, code: string) {
+    return this.request<{ display_message?: string | null }>(
+      `/users/invoices/errors/MLB/${encodeURIComponent(code)}`,
+      { token },
+    );
   }
   /**
    * Faturador: whether a listing has all the data to be invoiced (read only).
