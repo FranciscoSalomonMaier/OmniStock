@@ -1,13 +1,22 @@
 import { FiscalStatus } from '../orders/enums/order.enums';
+import type { ShipmentRelease } from './providers/fiscal-provider.contracts';
 import { ML_FULFILLMENT } from './providers/mercado-livre-fiscal.provider';
 
 /**
+ * WAITING: nothing to fix, the marketplace releases it later.
  * OK: confirmed. BLOCKED: an invoice cannot be requested until it is fixed.
  * PENDING: only known by asking the marketplace. UNKNOWN: asked, no answer.
  */
-export type IssuanceCheckStatus = 'OK' | 'BLOCKED' | 'PENDING' | 'UNKNOWN';
+export type IssuanceCheckStatus =
+  'OK' | 'BLOCKED' | 'WAITING' | 'PENDING' | 'UNKNOWN';
 export type IssuanceCheckCode =
-  'PAYMENT' | 'CHANNEL' | 'SHIPMENT' | 'INVOICE' | 'CART' | 'LISTINGS';
+  | 'PAYMENT'
+  | 'CHANNEL'
+  | 'SHIPMENT'
+  | 'RELEASE'
+  | 'INVOICE'
+  | 'CART'
+  | 'LISTINGS';
 export interface IssuanceCheck {
   code: IssuanceCheckCode;
   status: IssuanceCheckStatus;
@@ -17,7 +26,7 @@ export interface IssuanceCheck {
 }
 /** NOT_APPLICABLE: the invoice exists, or the marketplace issues it itself. */
 export type IssuanceSituation =
-  'READY' | 'BLOCKED' | 'TO_CHECK' | 'NOT_APPLICABLE';
+  'READY' | 'BLOCKED' | 'WAITING' | 'TO_CHECK' | 'NOT_APPLICABLE';
 
 export interface IssuanceOrderFacts {
   paymentStatus: string;
@@ -91,6 +100,51 @@ function shipmentCheck(o: IssuanceOrderFacts) {
   );
 }
 
+/** Midnight means a plain date; anything else is read in Brasília time. */
+function dayOf(value: string | null) {
+  if (!value) return null;
+  const plain = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00(?::00(?:\.0+)?)?.*)?$/.exec(
+    value,
+  );
+  if (plain) return `${plain[3]}/${plain[2]}/${plain[1]}`;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? null
+    : date.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+}
+
+export function releaseCheck({ state, releaseDate }: ShipmentRelease) {
+  const day = dayOf(releaseDate);
+  switch (state) {
+    case 'RELEASED':
+      return issuanceCheck(
+        'RELEASE',
+        'OK',
+        'O Mercado Livre liberou o envio e aguarda a nota.',
+      );
+    case 'WAITING':
+      return issuanceCheck(
+        'RELEASE',
+        'WAITING',
+        `O Mercado Livre ainda não liberou este envio para nota.${day ? ` Previsão: ${day}.` : ''}`,
+      );
+    case 'PASSED':
+      return issuanceCheck(
+        'RELEASE',
+        'BLOCKED',
+        'O envio já passou da etapa da nota. Confira no painel do Mercado Livre.',
+      );
+    case 'CANCELED':
+      return issuanceCheck('RELEASE', 'BLOCKED', 'O envio foi cancelado.');
+    default:
+      return issuanceCheck(
+        'RELEASE',
+        'UNKNOWN',
+        'O Mercado Livre não informou se o envio foi liberado para nota.',
+      );
+  }
+}
+
 export function invoiceCheck(status: FiscalStatus, confirmed: boolean) {
   switch (status) {
     case FiscalStatus.AUTHORIZED:
@@ -138,6 +192,11 @@ export function localIssuanceChecks(o: IssuanceOrderFacts): IssuanceCheck[] {
     paymentCheck(o),
     channelCheck(o),
     shipmentCheck(o),
+    issuanceCheck(
+      'RELEASE',
+      'PENDING',
+      'Falta conferir se o Mercado Livre liberou o envio para nota.',
+    ),
     invoiceCheck(o.fiscalStatus, false),
     issuanceCheck(
       'CART',
@@ -163,5 +222,6 @@ export function issuanceSituation(
   )
     return 'NOT_APPLICABLE';
   if (checks.some((c) => c.status === 'BLOCKED')) return 'BLOCKED';
+  if (checks.some((c) => c.status === 'WAITING')) return 'WAITING';
   return checks.every((c) => c.status === 'OK') ? 'READY' : 'TO_CHECK';
 }

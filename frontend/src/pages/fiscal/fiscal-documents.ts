@@ -157,8 +157,15 @@ export interface SyncResult {
 }
 
 export interface IssuanceCheck {
-  code: "PAYMENT" | "CHANNEL" | "SHIPMENT" | "INVOICE" | "CART" | "LISTINGS";
-  status: "OK" | "BLOCKED" | "PENDING" | "UNKNOWN";
+  code:
+    | "PAYMENT"
+    | "CHANNEL"
+    | "SHIPMENT"
+    | "RELEASE"
+    | "INVOICE"
+    | "CART"
+    | "LISTINGS";
+  status: "OK" | "BLOCKED" | "WAITING" | "PENDING" | "UNKNOWN";
   message: string;
   details: string[];
 }
@@ -174,7 +181,7 @@ export interface IssuanceView {
     fiscalStatus: FiscalStatus;
     logisticType: string | null;
   };
-  situation: "READY" | "BLOCKED" | "TO_CHECK" | "NOT_APPLICABLE";
+  situation: "READY" | "BLOCKED" | "WAITING" | "TO_CHECK" | "NOT_APPLICABLE";
   checks: IssuanceCheck[];
   checkedAt: string | null;
 }

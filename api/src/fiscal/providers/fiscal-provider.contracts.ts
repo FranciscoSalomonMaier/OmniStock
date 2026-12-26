@@ -142,12 +142,25 @@ interface ProviderAsk {
   accessToken: string;
   accountId: string;
 }
+/**
+ * RELEASED: the marketplace is waiting for the invoice. WAITING: not yet.
+ * PASSED: beyond the invoice step. UNKNOWN: the answer does not tell.
+ */
+export interface ShipmentRelease {
+  state: 'RELEASED' | 'WAITING' | 'PASSED' | 'CANCELED' | 'UNKNOWN';
+  /** When the marketplace expects to release it, as it was sent. */
+  releaseDate: string | null;
+}
 /** Optional contract: reads that tell whether an invoice could be requested. */
 export interface IssuanceCheckProvider extends FiscalProvider {
   /** External ids of this seller's orders that go in the shipment. */
   shipmentOrders(
     input: ProviderAsk & { externalShipmentId: string },
   ): Promise<string[]>;
+  /** Whether the marketplace already asks for the invoice of the shipment. */
+  shipmentRelease(
+    input: ProviderAsk & { externalShipmentId: string },
+  ): Promise<ShipmentRelease>;
   /** Whether the marketplace has all fiscal data of the listing. */
   canInvoiceListing(
     input: ProviderAsk & {

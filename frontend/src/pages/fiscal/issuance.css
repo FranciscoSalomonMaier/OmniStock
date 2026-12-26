@@ -24,6 +24,7 @@
 .issuance li.BLOCKED > span {
   color: #a71919;
 }
+.issuance li.WAITING > span,
 .issuance li.UNKNOWN > span,
 .issuance li.PENDING > span {
   color: #7a5600;
@@ -50,6 +51,7 @@
   color: #a71919;
   background: #fff0f0;
 }
+.issuance-badge.WAITING,
 .issuance-badge.TO_CHECK {
   color: #7a5600;
   background: #fff7e0;
