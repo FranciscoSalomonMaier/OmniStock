@@ -5,6 +5,8 @@ export enum FiscalSyncSource {
   BILLING_OUTBOX = 'BILLING_OUTBOX',
   /** One-off lookup of old orders (database/backfill-old-invoices). */
   BACKFILL = 'BACKFILL',
+  /** Lookup made by the user's pre-issuance check. */
+  ISSUANCE_CHECK = 'ISSUANCE_CHECK',
 }
 export interface SyncOrderInvoiceJob {
   companyId: string;

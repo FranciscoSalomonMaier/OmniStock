@@ -21,8 +21,12 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentMembership } from '../companies/decorators/current-membership.decorator';
 import { CompanyMember } from '../companies/entities/company-member.entity';
 import { CompanyGuard } from '../companies/guards/company.guard';
-import { FiscalDocumentsQueryDto } from './fiscal-documents.dto';
+import {
+  FiscalDocumentsQueryDto,
+  FiscalIssuanceQueryDto,
+} from './fiscal-documents.dto';
 import { FiscalDocumentsService } from './fiscal-documents.service';
+import { FiscalIssuanceService } from './fiscal-issuance.service';
 import { FiscalExceptionFilter } from './fiscal-exception.filter';
 import {
   FiscalPermissionsGuard,
@@ -42,6 +46,7 @@ export class FiscalDocumentsController {
   constructor(
     private documents: FiscalDocumentsService,
     private xml: FiscalXmlService,
+    private issuance: FiscalIssuanceService,
   ) {}
   /** Authorized NF-e XML of a document of the current company. */
   @Get('documents/:documentId/xml')
@@ -78,6 +83,27 @@ export class FiscalDocumentsController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ) {
     return this.documents.orderView(m.companyId, orderId);
+  }
+  /** Paid orders without invoice and what Omni already knows about each. */
+  @Get('issuance')
+  @RequireFiscalPermission('fiscal.documents.read')
+  @ApiOperation({ summary: 'listOrdersWithoutInvoice' })
+  withoutInvoice(
+    @CurrentMembership() m: CompanyMember,
+    @Query() q: FiscalIssuanceQueryDto,
+  ) {
+    return this.issuance.list(m.companyId, q.page, q.limit);
+  }
+  /** Read-only checks at the marketplace. Never issues an invoice. */
+  @Post('orders/:orderId/issuance-check')
+  @HttpCode(200)
+  @RequireFiscalPermission('fiscal.documents.sync')
+  @ApiOperation({ summary: 'checkOrderIssuance' })
+  checkIssuance(
+    @CurrentMembership() m: CompanyMember,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.issuance.check(m.companyId, orderId, m.userId);
   }
   /** Read-only query at the marketplace. Never issues an invoice. */
   @Post('orders/:orderId/sync')

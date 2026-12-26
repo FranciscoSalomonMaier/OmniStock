@@ -149,6 +149,19 @@ export class MercadoLivreApiClient {
     }
     return Buffer.concat(chunks);
   }
+  /**
+   * Faturador: whether a listing has all the data to be invoiced (read only).
+   * GET /can_invoice/items/{item_id}[/variations/{variation_id}].
+   */
+  getCanInvoice(token: string, itemId: string, variationId: string | null) {
+    const variation = variationId
+      ? `/variations/${encodeURIComponent(variationId)}`
+      : '';
+    return this.request<{ status?: boolean }>(
+      `/can_invoice/items/${encodeURIComponent(itemId)}${variation}`,
+      { token },
+    );
+  }
   getOrder(token: string, id: string) {
     return this.request<MercadoLivreOrder>(
       `/orders/${encodeURIComponent(id)}`,

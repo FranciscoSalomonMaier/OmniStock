@@ -5,6 +5,7 @@ import { apiRequest, ApiError } from "../../services/api";
 import { ErrorDialog } from "../../components/feedback/ErrorDialog";
 import { FiscalForm } from "./FiscalForm";
 import { FiscalDocumentsPanel } from "./FiscalDocumentsPanel";
+import { FiscalIssuancePanel } from "./FiscalIssuancePanel";
 import { FiscalChannelsPanel } from "./FiscalChannelsPanel";
 import {
   establishmentFields,
@@ -19,6 +20,7 @@ import "./fiscal.css";
 const tabs = [
   ["", "Visão geral"],
   ["documents", "Notas fiscais"],
+  ["issuance", "Pedidos sem nota"],
   ["channels", "Marketplaces"],
   ["establishments", "Estabelecimentos"],
   ["document-settings", "Configuração da NF-e"],
@@ -29,6 +31,7 @@ const tabs = [
 /** Sections with their own panels (and their own data loading). */
 const PANELS: Record<string, string> = {
   documents: "fiscal.documents.read",
+  issuance: "fiscal.documents.read",
   channels: "fiscal.channels.read",
 };
 export function FiscalPage() {
@@ -520,6 +523,9 @@ function FiscalContent({ section }: { section: string }) {
           )}
           {section === "documents" && (
             <FiscalDocumentsPanel permissions={permissions} onError={report} />
+          )}
+          {section === "issuance" && (
+            <FiscalIssuancePanel permissions={permissions} onError={report} />
           )}
           {section === "channels" && (
             <FiscalChannelsPanel

@@ -137,3 +137,27 @@ export interface XmlDownloadProvider extends FiscalProvider {
 export const canDownloadXml = (p: FiscalProvider): p is XmlDownloadProvider =>
   typeof (p as Partial<XmlDownloadProvider>).downloadAuthorizedXml ===
   'function';
+
+interface ProviderAsk {
+  accessToken: string;
+  accountId: string;
+}
+/** Optional contract: reads that tell whether an invoice could be requested. */
+export interface IssuanceCheckProvider extends FiscalProvider {
+  /** External ids of this seller's orders that go in the shipment. */
+  shipmentOrders(
+    input: ProviderAsk & { externalShipmentId: string },
+  ): Promise<string[]>;
+  /** Whether the marketplace has all fiscal data of the listing. */
+  canInvoiceListing(
+    input: ProviderAsk & {
+      externalItemId: string;
+      externalVariationId: string | null;
+    },
+  ): Promise<boolean>;
+}
+
+export const canCheckIssuance = (
+  p: FiscalProvider,
+): p is IssuanceCheckProvider =>
+  typeof (p as Partial<IssuanceCheckProvider>).canInvoiceListing === 'function';
