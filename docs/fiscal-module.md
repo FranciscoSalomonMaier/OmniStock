@@ -26,12 +26,12 @@ Rotas novas (todas com JWT, `X-Company-Id` e permissão fiscal):
 
 Padrões das permissões novas: ADMIN, MANAGER e BILLING têm todas; SUPPORT e VIEWER só as de leitura (`*.read`); STOCKIST nenhuma. `download_xml` não é leitura, porque o XML traz dados do comprador.
 
-Variáveis de ambiente novas (todas opcionais): `FISCAL_SYNC_ENABLED` (padrão `true`), `FISCAL_SYNC_CRON` (padrão `*/15 * * * *`), `FISCAL_STORAGE_DIR` (padrão: `UPLOAD_DIR`). O XML usa a chave `MARKETPLACE_TOKEN_ENCRYPTION_KEY`, que já existe.
+Variáveis de ambiente novas (todas opcionais): `FISCAL_SYNC_ENABLED` (padrão `true`), `FISCAL_SYNC_CRON` (padrão `*/15 * * * *`), `FISCAL_STORAGE_DIR` (padrão: `UPLOAD_DIR`), `FISCAL_ISSUANCE_ENABLED` (padrão `false`; ver "Emissão pelo Omni"). O XML usa a chave `MARKETPLACE_TOKEN_ENCRYPTION_KEY`, que já existe.
 
 ### Testes
 
 - Unitários: `cd api && npm test` (inclui as travas de segurança em `src/fiscal/fiscal-safety.spec.ts`: o código fiscal só chama métodos de leitura do cliente do Mercado Livre, o cliente não tem escrita em notas, só consulta e XML estão implementados, logs não levam chave/XML/token e `download_xml` não é dado a papéis de leitura).
-- Integração (PostgreSQL e Redis locais descartáveis): `cd api && npm run build && TEST_DATABASE_URL=postgres://usuario:senha@localhost:5432/postgres npm run test:integration`. Roda 11 suítes, entre elas `fiscal`, `fiscal-channels`, `fiscal-documents`, `fiscal-xml` e `order-fiscal-data`. Cada suíte cria e apaga o próprio banco; hosts que não são locais são recusados.
+- Integração (PostgreSQL e Redis locais descartáveis): `cd api && npm run build && TEST_DATABASE_URL=postgres://usuario:senha@localhost:5432/postgres npm run test:integration`. Entre as suítes estão `fiscal`, `fiscal-channels`, `fiscal-documents`, `fiscal-xml`, `fiscal-issuance`, `fiscal-issue` e `order-fiscal-data`. Cada suíte cria e apaga o próprio banco; hosts que não são locais são recusados.
 - CI: `.github/workflows/integration.yml` roda essas suítes em pull requests e em pushes na `Fiscal-module`, com Postgres 16 e Redis 7 como serviços. Não publica nada e não usa segredos. O workflow de deploy não foi alterado.
 - Fora da lista: `test/products/barcodes.integration.cjs` já falha na `main` ("Cadastre kits pelo cadastro específico de kits."), sem relação com o módulo fiscal.
 - O frontend não tem testes automatizados; as telas fiscais foram conferidas com Playwright e API simulada.
@@ -138,13 +138,15 @@ Prefixo `/api`, JWT e `X-Company-Id` validado contra associação ativa real do 
 | `/fiscal/readiness/company/:establishmentId`, `/product/:productId`, `/order/:orderId` | GET |
 | `/fiscal/issuance` | GET paginado: vendas pagas fora do Full sem nota (só dados do Omni) |
 | `/fiscal/orders/:orderId/issuance-check` | POST: confere no Mercado Livre se o pedido pode ter nota (só leitura) |
+| `/fiscal/orders/:orderId/issue` | POST: pede a emissão real da nota (desligado por padrão) |
+| `/fiscal/channels/:connectionId/issuance` | PUT: liga ou desliga a emissão na conta, com justificativa |
 | `/fiscal/audit` | GET paginado, somente leitura |
 
 Swagger: `/api/docs`, tag Fiscal, DTOs e operações documentados. Listagens usam `page`, `limit` (até 100), `productId` e `fiscalEstablishmentId` quando aplicáveis. Pipe global rejeita campos inesperados; IDs usam ParseUUIDPipe. Rate limit global existente continua ativo. Erros de banco fiscal são sanitizados; log contém evento/código, nunca conteúdo de documento ou credenciais. Não configure DB_LOGGING em produção para registrar parâmetros fiscais indiscriminadamente.
 
 ## Permissões efetivas
 
-`fiscal.establishments.read/manage`, `fiscal.document_settings.read/manage/change_number`, `fiscal.products.read/manage`, `fiscal.tax_rules.read/manage`, `fiscal.review.submit/approve`, `fiscal.audit.read`, e desde as FISCAL 4 a 6: `fiscal.channels.read/manage`, `fiscal.documents.read/sync/download_xml`.
+`fiscal.establishments.read/manage`, `fiscal.document_settings.read/manage/change_number`, `fiscal.products.read/manage`, `fiscal.tax_rules.read/manage`, `fiscal.review.submit/approve`, `fiscal.audit.read`, e desde as FISCAL 4 a 6: `fiscal.channels.read/manage`, `fiscal.documents.read/sync/download_xml`, `fiscal.documents.issue` (só ADMIN por padrão).
 
 | Papel | Padrão |
 |---|---|
@@ -364,7 +366,7 @@ Somente frontend; nenhuma rota nova na API.
 
 ## Conferência antes de emitir (somente leitura)
 
-Mostra se um pedido poderia ter a nota pedida e o que falta. Não existe rota, botão nem capacidade de emissão; `fiscal-safety.spec.ts` continua limitando o código fiscal a chamadas de leitura.
+Mostra se um pedido poderia ter a nota pedida e o que falta. Conferir nunca emite; a emissão é outra rota, desligada por padrão (seção seguinte).
 
 | Conferência | Origem |
 |---|---|
@@ -382,3 +384,46 @@ Mostra se um pedido poderia ter a nota pedida e o que falta. Não existe rota, b
 - `can_invoice` funcionou com a conta real em 2026-12-26, com a permissão atual do aplicativo. Ele fala só do anúncio; quem diz se a venda foi liberada é o envio.
 - Telas: seção Fiscal do pedido e **Fiscal > Pedidos sem nota** (`/fiscal/issuance`). Conferir exige `fiscal.documents.sync`; ver a lista, `fiscal.documents.read`.
 - Sem migration.
+
+## Emissão pelo Omni (desligada por padrão)
+
+Pede ao Mercado Livre a nota de uma venda fora do Full, com `POST /users/{id}/invoices/orders` e `{"orders": [...]}`. Quem calcula impostos, numera, assina e envia à SEFAZ é o Faturador do Mercado Livre; o Omni não guarda certificado nem escolhe CFOP ou alíquota. O Mercado Livre não oferece ambiente de testes: toda nota pedida é real.
+
+### Chaves
+
+Uma nota só pode ser pedida com as duas ligadas e por quem tem `fiscal.documents.issue`:
+
+1. **Geral**: variável `FISCAL_ISSUANCE_ENABLED=true` na API. Ausente ou `false`, nada é enviado e nenhuma conta pode ser ligada.
+2. **Por conta**: `fiscal_channel_settings.issuance_enabled`, em **Fiscal > Faturador dos marketplaces**, com justificativa e registro na auditoria (`fiscal.channels.manage`). Desligar funciona sempre.
+
+O aplicativo do Mercado Livre também precisa da permissão de escrita em Faturamento, com a conta reconectada depois. Sem ela o Mercado Livre responde 403 e nenhuma nota é criada.
+
+### Pedido de emissão
+
+1. A pessoa confere o pedido e confirma uma janela com os pedidos, os itens e o valor.
+2. A API repete a conferência inteira, com consulta nova da nota de cada pedido do envio. Só segue se estiver "Pronto" e se pedidos e valor forem os que a pessoa confirmou.
+3. O pedido de emissão é gravado em `fiscal_issuance_attempts` antes do envio, com quem pediu e quando. O índice único `uq_fiscal_issuance_active_order` permite um só pedido aberto por venda, mesmo com cliques simultâneos ou carrinho.
+4. A chamada é feita **uma única vez**, sem repetição automática. Nenhuma fila ou agendamento emite.
+
+| Resposta do Mercado Livre | Situação | Venda liberada para novo pedido? |
+|---|---|---|
+| Nota autorizada | `AUTHORIZED` | Não |
+| Nota em processamento | `PROCESSING`; o Omni consulta até ter resposta | Não |
+| Nota rejeitada pela SEFAZ | `REJECTED`, com o motivo | Não: a documentação não descreve reemissão, então a correção é no painel |
+| Recusa sem criar nota (400, 401, 403, 404, 422, 429 ou `error_code`) | `REFUSED`, com o motivo de `GET /users/invoices/errors/MLB/{code}` | Sim, após nova conferência |
+| Sem resposta, 409, 5xx ou resposta ilegível | `UNCERTAIN`; o Omni consulta e nunca reenvia | Não |
+
+Um pedido gravado há mais de 3 minutos sem resposta (API reiniciada no meio) é mostrado como `UNCERTAIN`.
+
+### Limites
+
+- Não há como liberar um `UNCERTAIN` pela tela. Se a nota não existir no painel do Mercado Livre, emita por lá; a consulta periódica encontra a nota e encerra o pedido.
+- Entre a última consulta e o envio, alguém ainda pode emitir a mesma nota no painel. O intervalo é de poucos segundos e, nesse caso, a proteção é a do próprio Mercado Livre.
+- O formato e o código HTTP das recusas não estão completos na documentação. Tudo que não é claramente recusa vira `UNCERTAIN`.
+- Cancelamento e carta de correção continuam no painel do Mercado Livre.
+
+### Migration e testes
+
+`1800000001600-CreateFiscalIssuance` é aditiva: a coluna `issuance_enabled` (padrão `false`) e as tabelas `fiscal_issuance_attempts` e `fiscal_issuance_attempt_orders`. Para reverter depois de haver emissões, exporte antes as duas tabelas.
+
+`npm run test:fiscal:issue` usa o cliente HTTP real contra um Mercado Livre simulado em um servidor local e conta os envios. `fiscal-safety.spec.ts` garante que existe uma só chamada de escrita de nota, feita só pelo serviço de emissão, e que tudo nasce desligado.

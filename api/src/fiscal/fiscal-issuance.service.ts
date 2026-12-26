@@ -15,6 +15,8 @@ import {
   paymentCheck,
   releaseCheck,
 } from './fiscal-issuance-checks';
+import { STALE_SENDING } from './fiscal-issuance-attempts';
+import { FiscalIssuanceSwitch } from './fiscal-issuance-switch';
 import { FiscalSyncSource } from './fiscal-sync.jobs';
 import {
   canCheckIssuance,
@@ -33,6 +35,18 @@ interface IssuanceRow extends IssuanceOrderFacts {
   account: string | null;
   totalAmount: string;
   purchasedAt: Date | null;
+  issuanceEnabled: boolean | null;
+}
+/** What one invoice would cover, for the person to confirm. */
+export interface IssuancePreview {
+  orders: Array<{
+    id: string;
+    internalNumber: string;
+    externalOrderId: string;
+    totalAmount: string;
+  }>;
+  items: Array<{ sku: string; name: string; quantity: string }>;
+  totalAmount: string;
 }
 interface ItemRow {
   orderId: string;
@@ -40,6 +54,7 @@ interface ItemRow {
   variationId: string | null;
   sku: string;
   name: string;
+  quantity: string;
 }
 
 /** A just-made invoice lookup is reused instead of repeated. */
@@ -52,6 +67,7 @@ const SELECT = `
          COALESCE(o.purchased_at,o.created_at) AS "purchasedAt",
          c.id AS "connectionId", c.display_name AS account, c.status AS "connectionStatus",
          ch.code AS "channelCode", fs.invoicing_status AS "invoicingStatus",
+         fs.issuance_enabled AS "issuanceEnabled", att.status AS "attemptStatus",
          s.external_shipment_id AS "shipmentId", s.logistic_type AS "logisticType"`;
 const FROM = `
     FROM orders o
@@ -62,7 +78,13 @@ LEFT JOIN fiscal_channel_settings fs ON fs.sales_channel_connection_id=c.id AND 
 LEFT JOIN LATERAL (
       SELECT x.external_shipment_id, x.logistic_type FROM order_shipments x
        WHERE x.order_id=o.id AND x.company_id=o.company_id
-       ORDER BY x.created_at DESC LIMIT 1) s ON true`;
+       ORDER BY x.created_at DESC LIMIT 1) s ON true
+LEFT JOIN LATERAL (
+      SELECT CASE WHEN a.status='SENDING' AND a.requested_at < now() - ${STALE_SENDING}
+                  THEN 'UNCERTAIN' ELSE a.status END AS status
+        FROM fiscal_issuance_attempt_orders y
+        JOIN fiscal_issuance_attempts a ON a.id=y.attempt_id AND a.company_id=y.company_id
+       WHERE y.order_id=o.id AND y.company_id=o.company_id AND y.active LIMIT 1) att ON true`;
 
 /**
  * Tells whether an order could have its invoice requested and what is missing.
@@ -76,6 +98,7 @@ export class FiscalIssuanceService {
     private readonly providers: FiscalProviderRegistry,
     private readonly credentials: FiscalCredentials,
     private readonly documents: FiscalDocumentsService,
+    private readonly issuanceSwitch: FiscalIssuanceSwitch,
   ) {}
 
   private async row(companyId: string, orderId: string) {
@@ -91,7 +114,10 @@ export class FiscalIssuanceService {
     row: IssuanceRow,
     checks: IssuanceCheck[],
     checkedAt: Date | null = null,
+    preview: IssuancePreview | null = null,
   ) {
+    const situation = issuanceSituation(row, checks);
+    const invoice = situation === 'READY' ? preview : null;
     return {
       order: {
         id: row.id,
@@ -104,9 +130,13 @@ export class FiscalIssuanceService {
         fiscalStatus: row.fiscalStatus,
         logisticType: row.logisticType,
       },
-      situation: issuanceSituation(row, checks),
+      situation,
       checks,
       checkedAt,
+      invoice,
+      /** The person may be offered to issue it (permission aside). */
+      canIssue:
+        !!invoice && this.issuanceSwitch.on && row.issuanceEnabled === true,
     };
   }
 
@@ -135,7 +165,12 @@ export class FiscalIssuanceService {
   }
 
   /** Same checks, confirmed at the marketplace with reads only. */
-  async check(companyId: string, orderId: string, userId: string) {
+  async check(
+    companyId: string,
+    orderId: string,
+    userId: string,
+    { fresh = false } = {},
+  ) {
     let row = await this.row(companyId, orderId);
     let checks = localIssuanceChecks(row);
     const provider = this.providers.get(row.channelCode);
@@ -148,7 +183,12 @@ export class FiscalIssuanceService {
       !row.shipmentId
     )
       return this.view(row, checks);
-    const invoice = await this.confirmNoInvoice(companyId, orderId, userId);
+    const invoice = await this.confirmNoInvoice(
+      companyId,
+      orderId,
+      userId,
+      fresh,
+    );
     row = await this.row(companyId, orderId);
     checks = [
       ...localIssuanceChecks(row).filter(
@@ -175,10 +215,30 @@ export class FiscalIssuanceService {
       return this.view(row, checks, new Date());
     }
     checks.push(await this.release(row.shipmentId!, provider, ask), invoice);
-    const cart = await this.cart(companyId, row, provider, ask);
+    const cart = await this.cart(companyId, row, provider, ask, (id) =>
+      this.confirmNoInvoice(companyId, id, userId, fresh),
+    );
     checks.push(cart.check);
-    checks.push(await this.listings(companyId, cart.orderIds, provider, ask));
-    return this.view(row, checks, new Date());
+    const items = await this.items(
+      companyId,
+      cart.orders.map((o) => o.id),
+    );
+    checks.push(await this.listings(items, provider, ask));
+    return this.view(row, checks, new Date(), {
+      orders: cart.orders.map((o) => ({
+        id: o.id,
+        internalNumber: o.internalNumber,
+        externalOrderId: o.externalOrderId!,
+        totalAmount: o.totalAmount,
+      })),
+      items: items.map(({ sku, name, quantity }) => ({ sku, name, quantity })),
+      totalAmount: (
+        cart.orders.reduce(
+          (sum, o) => sum + Math.round(Number(o.totalAmount) * 100),
+          0,
+        ) / 100
+      ).toFixed(2),
+    });
   }
 
   private async release(
@@ -199,6 +259,7 @@ export class FiscalIssuanceService {
     companyId: string,
     orderId: string,
     userId: string,
+    fresh: boolean,
   ) {
     const [last] = await this.db.query<
       Array<{ checkedAt: Date | null; error: string | null }>
@@ -208,14 +269,12 @@ export class FiscalIssuanceService {
       [companyId, orderId],
     );
     if (
+      !fresh &&
       !last?.error &&
       last?.checkedAt &&
       Date.now() - last.checkedAt.getTime() < FRESH_LOOKUP_MS
     )
-      return invoiceCheck(
-        (await this.row(companyId, orderId)).fiscalStatus,
-        true,
-      );
+      return invoiceCheck(await this.row(companyId, orderId), true);
     // The user asked for it, but the manual throttle belongs to the button.
     const result = await this.documents.syncOrder(companyId, orderId, {
       source: FiscalSyncSource.ISSUANCE_CHECK,
@@ -227,7 +286,10 @@ export class FiscalIssuanceService {
         'UNKNOWN',
         result.error?.message ?? 'Não foi possível consultar a nota.',
       );
-    return invoiceCheck(result.fiscalStatus, true);
+    return invoiceCheck(
+      { fiscalStatus: result.fiscalStatus, attemptStatus: null },
+      true,
+    );
   }
 
   /**
@@ -239,7 +301,8 @@ export class FiscalIssuanceService {
     row: IssuanceRow,
     provider: IssuanceCheckProvider,
     ask: { accountId: string; accessToken: string },
-  ): Promise<{ check: IssuanceCheck; orderIds: string[] }> {
+    confirmNoInvoice: (orderId: string) => Promise<IssuanceCheck>,
+  ): Promise<{ check: IssuanceCheck; orders: IssuanceRow[] }> {
     let external: string[];
     try {
       external = await provider.shipmentOrders({
@@ -249,7 +312,7 @@ export class FiscalIssuanceService {
     } catch (error) {
       return {
         check: issuanceCheck('CART', 'UNKNOWN', this.reason(error)),
-        orderIds: [row.id],
+        orders: [row],
       };
     }
     if (!external.includes(row.externalOrderId!))
@@ -259,13 +322,12 @@ export class FiscalIssuanceService {
           'UNKNOWN',
           'O envio informado pelo Mercado Livre não corresponde a este pedido.',
         ),
-        orderIds: [row.id],
+        orders: [row],
       };
     const known = await this.db.query<IssuanceRow[]>(
       `${SELECT} ${FROM} WHERE o.company_id=$1 AND c.id=$2 AND o.external_order_id = ANY($3::text[])`,
       [companyId, row.connectionId, external],
     );
-    const orderIds = known.map((o) => o.id);
     const missing = external.filter(
       (id) => !known.some((o) => o.externalOrderId === id),
     );
@@ -277,16 +339,21 @@ export class FiscalIssuanceService {
           'A compra tem pedidos que ainda não estão no Omni. Importe-os antes.',
           missing.map((id) => `Pedido ${id}`),
         ),
-        orderIds,
+        orders: known,
       };
-    const blocked = known.flatMap((o) => {
-      if (o.id === row.id) return [];
-      const problem = [
-        paymentCheck(o),
-        invoiceCheck(o.fiscalStatus, true),
-      ].find((c) => c.status === 'BLOCKED');
-      return problem ? [`Pedido #${o.internalNumber}: ${problem.message}`] : [];
-    });
+    const blocked: string[] = [],
+      unknown: string[] = [];
+    for (const o of known) {
+      if (o.id === row.id) continue;
+      const local = [paymentCheck(o), invoiceCheck(o, true)].find(
+        (c) => c.status === 'BLOCKED',
+      );
+      const problem = local ?? (await confirmNoInvoice(o.id));
+      if (problem.status !== 'OK')
+        (problem.status === 'BLOCKED' ? blocked : unknown).push(
+          `Pedido #${o.internalNumber}: ${problem.message}`,
+        );
+    }
     if (blocked.length)
       return {
         check: issuanceCheck(
@@ -295,7 +362,17 @@ export class FiscalIssuanceService {
           'Outro pedido da mesma compra impede a nota.',
           blocked,
         ),
-        orderIds,
+        orders: known,
+      };
+    if (unknown.length)
+      return {
+        check: issuanceCheck(
+          'CART',
+          'UNKNOWN',
+          'Falta confirmar outro pedido da mesma compra.',
+          unknown,
+        ),
+        orders: known,
       };
     return {
       check:
@@ -307,22 +384,24 @@ export class FiscalIssuanceService {
               known.map((o) => `Pedido #${o.internalNumber}`),
             )
           : issuanceCheck('CART', 'OK', 'A compra tem só este pedido.'),
-      orderIds,
+      orders: known,
     };
   }
 
-  private async listings(
-    companyId: string,
-    orderIds: string[],
-    provider: IssuanceCheckProvider,
-    ask: { accountId: string; accessToken: string },
-  ) {
-    const items = await this.db.query<ItemRow[]>(
+  private items(companyId: string, orderIds: string[]) {
+    return this.db.query<ItemRow[]>(
       `SELECT order_id AS "orderId", external_item_id AS "itemId", external_variation_id AS "variationId",
-              sku_snapshot AS sku, name_snapshot AS name
+              sku_snapshot AS sku, name_snapshot AS name, quantity
          FROM order_items WHERE company_id=$1 AND order_id = ANY($2::uuid[]) ORDER BY id`,
       [companyId, orderIds],
     );
+  }
+
+  private async listings(
+    items: ItemRow[],
+    provider: IssuanceCheckProvider,
+    ask: { accountId: string; accessToken: string },
+  ) {
     const unique = new Map(
       items.map((i) => [`${i.itemId}:${i.variationId ?? ''}`, i]),
     );

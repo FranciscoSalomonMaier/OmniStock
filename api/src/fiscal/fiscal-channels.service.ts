@@ -5,14 +5,23 @@ import {
 } from '@nestjs/common';
 import { SalesChannelCode } from '../sales-channels/enums/sales-channel.enums';
 import { effectiveInvoicingStatus } from './fiscal-invoicing-default';
-import { FiscalChannelSetting } from './entities/fiscal-channel-setting.entity';
+import {
+  ChannelInvoicingStatus,
+  FiscalChannelSetting,
+} from './entities/fiscal-channel-setting.entity';
 import { FiscalEstablishment } from './entities/fiscal.entity';
 import {
   MarketplaceProductsQueryDto,
   UpdateFiscalChannelDto,
+  UpdateFiscalIssuanceDto,
 } from './fiscal-channels.dto';
 import { FiscalService } from './fiscal.service';
 import { mercadoLivreProductIssues } from './marketplace-fiscal-readiness';
+import { FiscalIssuanceSwitch } from './fiscal-issuance-switch';
+import {
+  canRequestIssuance,
+  type FiscalProvider,
+} from './providers/fiscal-provider.contracts';
 import { FiscalProviderRegistry } from './providers/fiscal-provider.registry';
 
 interface ConnectionRow {
@@ -28,6 +37,7 @@ export class FiscalChannelsService {
   constructor(
     private fiscal: FiscalService,
     private providers: FiscalProviderRegistry,
+    private issuanceSwitch: FiscalIssuanceSwitch,
   ) {}
 
   private connections(companyId: string, connectionId?: string) {
@@ -49,6 +59,9 @@ export class FiscalChannelsService {
   ) {
     const provider = this.providers.get(c.channelCode);
     const effective = effectiveInvoicingStatus(provider, s?.invoicingStatus);
+    const issuanceAvailable =
+      this.issuanceSwitch.on && canRequestIssuance(provider);
+    const issuanceEnabled = issuanceAvailable && s?.issuanceEnabled === true;
     return {
       connectionId: c.id,
       displayName: c.displayName,
@@ -63,7 +76,8 @@ export class FiscalChannelsService {
       declaredBy: s?.declaredBy ?? null,
       version: s?.version ?? null,
       logisticType,
-      capabilities: provider.getCapabilities({ logisticType }),
+      issuance: { available: issuanceAvailable, enabled: issuanceEnabled },
+      capabilities: provider.getCapabilities({ logisticType, issuanceEnabled }),
     };
   }
 
@@ -100,7 +114,44 @@ export class FiscalChannelsService {
     connectionId: string,
     d: UpdateFiscalChannelDto,
   ) {
-    await this.fiscal.transaction(companyId, async (m) => {
+    await this.change(companyId, userId, connectionId, d, (next) => {
+      Object.assign(next, {
+        invoicingStatus: d.invoicingStatus,
+        notes: d.notes?.trim() || null,
+        declaredAt: new Date(),
+        declaredBy: userId,
+      });
+    });
+    return this.get(companyId, connectionId, null);
+  }
+
+  /** Turning it on needs the general switch; turning it off always works. */
+  async updateIssuance(
+    companyId: string,
+    userId: string,
+    connectionId: string,
+    d: UpdateFiscalIssuanceDto,
+  ) {
+    await this.change(companyId, userId, connectionId, d, (next, provider) => {
+      if (d.enabled && !this.issuanceSwitch.on)
+        throw new ConflictException(
+          'A emissão de notas está desligada no servidor.',
+        );
+      if (d.enabled && !canRequestIssuance(provider))
+        throw new ConflictException('Este canal não emite notas pelo Omni.');
+      next.issuanceEnabled = d.enabled;
+    });
+    return this.get(companyId, connectionId, null);
+  }
+
+  private change(
+    companyId: string,
+    userId: string,
+    connectionId: string,
+    d: { expectedVersion?: number; reason: string },
+    apply: (next: FiscalChannelSetting, provider: FiscalProvider) => void,
+  ) {
+    return this.fiscal.transaction(companyId, async (m) => {
       const [c] = await m.query<ConnectionRow[]>(
         `SELECT c.id, s.code AS "channelCode" FROM sales_channel_connections c
            JOIN sales_channels s ON s.id = c.sales_channel_id
@@ -124,16 +175,14 @@ export class FiscalChannelsService {
         repo.create({
           companyId,
           salesChannelConnectionId: connectionId,
+          invoicingStatus: ChannelInvoicingStatus.UNKNOWN,
+          issuanceEnabled: false,
           version: 0,
         });
-      Object.assign(next, {
-        provider: this.providers.get(c.channelCode).name,
-        invoicingStatus: d.invoicingStatus,
-        notes: d.notes?.trim() || null,
-        declaredAt: new Date(),
-        declaredBy: userId,
-        version: next.version + 1,
-      });
+      const provider = this.providers.get(c.channelCode);
+      next.provider = provider.name;
+      apply(next, provider);
+      next.version++;
       const saved = await repo.save(next);
       await this.fiscal.audit(
         m,
@@ -147,7 +196,6 @@ export class FiscalChannelsService {
         d.reason,
       );
     });
-    return this.get(companyId, connectionId, null);
   }
 
   /**

@@ -534,6 +534,11 @@ let db, httpApp;
           .FiscalIssuanceService,
         useValue: {},
       },
+      {
+        provide: require('../../src/fiscal/fiscal-issuance-request.service')
+          .FiscalIssuanceRequestService,
+        useValue: { status: async () => ({ enabled: false, attempt: null }) },
+      },
       { provide: DataSource, useValue: db },
       { provide: FiscalDocumentsService, useValue: docs },
       { provide: FiscalXmlService, useValue: xml },

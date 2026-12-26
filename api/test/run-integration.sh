@@ -24,6 +24,7 @@ suites=(
   fiscal/fiscal-channels
   fiscal/fiscal-documents
   fiscal/fiscal-issuance
+  fiscal/fiscal-issue
   fiscal/fiscal-xml
 )
 failed=()

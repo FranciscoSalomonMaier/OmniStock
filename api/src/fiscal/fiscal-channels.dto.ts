@@ -48,6 +48,19 @@ export class UpdateFiscalChannelDto {
   @MaxLength(500)
   reason!: string;
 }
+export class UpdateFiscalIssuanceDto {
+  @ApiProperty() @IsBoolean() enabled!: boolean;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedVersion?: number;
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason!: string;
+}
 export class MarketplaceProductsQueryDto {
   @ApiProperty({ required: false })
   @IsOptional()

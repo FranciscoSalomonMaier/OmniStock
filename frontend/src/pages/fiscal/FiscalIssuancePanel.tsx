@@ -4,13 +4,12 @@ import { IssuanceResult } from "./IssuanceResult";
 import {
   checkIssuance,
   formatDateTime,
+  formatMoney,
   listWithoutInvoice,
   type IssuanceView,
 } from "./fiscal-documents";
 
 const LIMIT = 20;
-const money = (value: string) =>
-  Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /** Paid orders outside Full without an invoice, and what each one misses. */
 export function FiscalIssuancePanel({
@@ -99,7 +98,7 @@ export function FiscalIssuancePanel({
                   <small>{r.order.account}</small>
                 </td>
                 <td>
-                  {money(r.order.totalAmount)}
+                  {formatMoney(r.order.totalAmount)}
                   <small>{formatDateTime(r.order.purchasedAt)}</small>
                 </td>
                 <td>

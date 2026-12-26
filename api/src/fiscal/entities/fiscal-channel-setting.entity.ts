@@ -22,6 +22,9 @@ export class FiscalChannelSetting {
   @Column({ type: 'varchar', length: 60 }) provider: string;
   @Column({ name: 'invoicing_status', type: 'varchar', length: 20 })
   invoicingStatus: ChannelInvoicingStatus;
+  /** Second switch of the issuance; the general one is in the server. */
+  @Column({ name: 'issuance_enabled', type: 'boolean', default: false })
+  issuanceEnabled: boolean;
   @Column({ type: 'varchar', length: 500, nullable: true }) notes:
     string | null;
   @Column({ name: 'declared_at', type: 'timestamptz', nullable: true })

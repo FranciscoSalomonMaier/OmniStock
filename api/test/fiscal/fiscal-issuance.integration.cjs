@@ -203,6 +203,7 @@ let db;
     registry,
     credentials,
     new FiscalDocumentsService(db, registry, credentials),
+    { on: false },
   );
   const check = async (id) => {
     calls = [];

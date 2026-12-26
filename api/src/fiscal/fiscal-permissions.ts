@@ -26,6 +26,8 @@ export const FISCAL_PERMISSIONS = [
   'fiscal.documents.read',
   'fiscal.documents.sync',
   'fiscal.documents.download_xml',
+  /** Real invoices: administrators only, unless granted to a person. */
+  'fiscal.documents.issue',
 ] as const;
 export type FiscalPermission = (typeof FISCAL_PERMISSIONS)[number];
 export const RequireFiscalPermission = (p: FiscalPermission) =>
@@ -36,6 +38,7 @@ export function defaultFiscalPermission(role: string, p: FiscalPermission) {
     return ![
       'fiscal.review.approve',
       'fiscal.document_settings.change_number',
+      'fiscal.documents.issue',
     ].includes(p);
   if (role === 'STOCKIST') return p === 'fiscal.products.read';
   // The XML carries buyer data: read-only roles do not download it by default.

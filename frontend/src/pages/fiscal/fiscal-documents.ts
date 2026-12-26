@@ -66,6 +66,10 @@ export const eventLabel: Record<string, string> = {
   XML_STORAGE_FAILED: "Falha ao armazenar o XML",
   XML_INTEGRITY_FAILED: "XML armazenado com problema; baixado de novo",
   XML_DOWNLOADED: "XML baixado por usuário",
+  ISSUE_REQUESTED: "Nota pedida ao Mercado Livre",
+  ISSUE_ANSWERED: "Mercado Livre criou a nota",
+  ISSUE_REFUSED: "Mercado Livre recusou o pedido; nenhuma nota criada",
+  ISSUE_UNCERTAIN: "Mercado Livre não confirmou a nota",
   HOMOLOGATION_WITHDRAWN:
     "Nota de homologação da SEFAZ desconsiderada (sem valor fiscal)",
 };
@@ -76,6 +80,7 @@ export const sourceLabel: Record<string, string> = {
   BILLING_OUTBOX: "Faturamento",
   BACKFILL: "Busca de notas antigas",
   ISSUANCE_CHECK: "Conferência para emitir",
+  ISSUANCE: "Emissão pelo Omni",
 };
 
 export interface FiscalCapability {
@@ -114,6 +119,23 @@ export interface FiscalDocumentView {
   }>;
 }
 
+/** The last request to issue the order's invoice through Omni. */
+export interface IssuanceAttempt {
+  id: string;
+  status:
+    | "SENDING"
+    | "PROCESSING"
+    | "UNCERTAIN"
+    | "AUTHORIZED"
+    | "REJECTED"
+    | "REFUSED";
+  requestedAt: string;
+  requestedBy: string;
+  finishedAt: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
 export interface OrderFiscalView {
   order: { id: string; fiscalStatus: FiscalStatus; invoicedAt: string | null };
   fiscal: {
@@ -137,6 +159,8 @@ export interface OrderFiscalView {
   } | null;
   logisticType: string | null;
   capabilities: Record<string, FiscalCapability>;
+  /** Missing while the server still runs the previous version. */
+  issuance?: { enabled: boolean; attempt: IssuanceAttempt | null };
   documents: FiscalDocumentView[];
   events: Array<{
     id: string;
@@ -169,6 +193,17 @@ export interface IssuanceCheck {
   message: string;
   details: string[];
 }
+/** What one invoice covers, for the person to confirm. */
+export interface IssuancePreview {
+  orders: Array<{
+    id: string;
+    internalNumber: string;
+    externalOrderId: string;
+    totalAmount: string;
+  }>;
+  items: Array<{ sku: string; name: string; quantity: string }>;
+  totalAmount: string;
+}
 export interface IssuanceView {
   order: {
     id: string;
@@ -184,7 +219,16 @@ export interface IssuanceView {
   situation: "READY" | "BLOCKED" | "WAITING" | "TO_CHECK" | "NOT_APPLICABLE";
   checks: IssuanceCheck[];
   checkedAt: string | null;
+  invoice?: IssuancePreview | null;
+  /** Ready and with issuing turned on for the account. */
+  canIssue?: boolean;
 }
+export type IssuanceOutcome =
+  | { outcome: "NOT_READY"; view: IssuanceView }
+  | {
+      outcome: IssuanceAttempt["status"];
+      attempt: IssuanceAttempt | null;
+    };
 
 export const listWithoutInvoice = (page: number, limit: number) =>
   apiRequest<{
@@ -196,6 +240,16 @@ export const listWithoutInvoice = (page: number, limit: number) =>
 export const checkIssuance = (orderId: string) =>
   apiRequest<IssuanceView>(`/fiscal/orders/${orderId}/issuance-check`, {
     method: "POST",
+  });
+
+/** Issues a real invoice. Never repeat it without reading the order again. */
+export const issueOrderInvoice = (
+  orderId: string,
+  confirmed: { orderIds: string[]; totalAmount: string },
+) =>
+  apiRequest<IssuanceOutcome>(`/fiscal/orders/${orderId}/issue`, {
+    method: "POST",
+    body: JSON.stringify(confirmed),
   });
 
 export const fiscalPermissions = () =>
@@ -233,6 +287,9 @@ export async function downloadFiscalXml(doc: {
 
 export const formatDateTime = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleString("pt-BR") : "—";
+
+export const formatMoney = (value: string) =>
+  Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /** Groups the 44-digit key in blocks of four for reading. */
 export const formatAccessKey = (key: string | null) =>

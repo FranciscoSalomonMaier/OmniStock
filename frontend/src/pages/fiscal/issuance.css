@@ -75,3 +75,37 @@
 .issuance-box > button {
   margin-top: 10px;
 }
+.issuance-badge.attempt-AUTHORIZED {
+  color: #096c3b;
+  background: #e2f5ea;
+}
+.issuance-badge.attempt-REJECTED,
+.issuance-badge.attempt-REFUSED {
+  color: #a71919;
+  background: #fff0f0;
+}
+.issuance-badge.attempt-SENDING,
+.issuance-badge.attempt-PROCESSING,
+.issuance-badge.attempt-UNCERTAIN {
+  color: #7a5600;
+  background: #fff7e0;
+}
+.issuance-box > p {
+  margin: 8px 0 0;
+}
+.issuance-box > button + button {
+  margin-left: 8px;
+}
+.issuance-confirm dl {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+}
+.issuance-confirm dt {
+  color: #5c7266;
+  font-size: 0.85rem;
+}
+.issuance-confirm dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}

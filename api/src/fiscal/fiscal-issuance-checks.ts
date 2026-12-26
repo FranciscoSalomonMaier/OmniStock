@@ -1,4 +1,5 @@
 import { FiscalStatus } from '../orders/enums/order.enums';
+import type { IssuanceAttemptStatus } from './fiscal-issuance-attempts';
 import type { ShipmentRelease } from './providers/fiscal-provider.contracts';
 import { ML_FULFILLMENT } from './providers/mercado-livre-fiscal.provider';
 
@@ -32,6 +33,8 @@ export interface IssuanceOrderFacts {
   paymentStatus: string;
   orderStatus: string;
   fiscalStatus: FiscalStatus;
+  /** Request by Omni that still locks the order, if any. */
+  attemptStatus: IssuanceAttemptStatus | null;
   channelCode: string | null;
   connectionStatus: string | null;
   invoicingStatus: string | null;
@@ -145,8 +148,11 @@ export function releaseCheck({ state, releaseDate }: ShipmentRelease) {
   }
 }
 
-export function invoiceCheck(status: FiscalStatus, confirmed: boolean) {
-  switch (status) {
+export function invoiceCheck(
+  o: Pick<IssuanceOrderFacts, 'fiscalStatus' | 'attemptStatus'>,
+  confirmed: boolean,
+) {
+  switch (o.fiscalStatus) {
     case FiscalStatus.AUTHORIZED:
       return issuanceCheck(
         'INVOICE',
@@ -172,6 +178,18 @@ export function invoiceCheck(status: FiscalStatus, confirmed: boolean) {
         'A última nota foi rejeitada. Corrija o motivo mostrado no pedido.',
       );
     default:
+      if (o.attemptStatus === 'UNCERTAIN')
+        return issuanceCheck(
+          'INVOICE',
+          'BLOCKED',
+          'O Omni já pediu esta nota, mas o Mercado Livre não confirmou se ela foi criada. Confira no painel do Mercado Livre. Se não houver nota, emita por lá.',
+        );
+      if (o.attemptStatus)
+        return issuanceCheck(
+          'INVOICE',
+          'BLOCKED',
+          'O Omni já pediu esta nota. Aguarde o resultado.',
+        );
       return confirmed
         ? issuanceCheck(
             'INVOICE',
@@ -197,7 +215,7 @@ export function localIssuanceChecks(o: IssuanceOrderFacts): IssuanceCheck[] {
       'PENDING',
       'Falta conferir se o Mercado Livre liberou o envio para nota.',
     ),
-    invoiceCheck(o.fiscalStatus, false),
+    invoiceCheck(o, false),
     issuanceCheck(
       'CART',
       'PENDING',

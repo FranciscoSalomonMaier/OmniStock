@@ -129,3 +129,9 @@ export interface MercadoLivreInvoice {
     description?: string | null;
   }> | null;
 }
+
+/** The invoice, or the reason why it was not created. */
+export type MercadoLivreIssuanceAnswer = MercadoLivreInvoice & {
+  error_code?: string | number | null;
+  message?: string | null;
+};
