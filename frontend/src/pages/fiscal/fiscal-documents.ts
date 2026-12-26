@@ -75,6 +75,7 @@ export const sourceLabel: Record<string, string> = {
   RECONCILIATION: "Automático",
   BILLING_OUTBOX: "Faturamento",
   BACKFILL: "Busca de notas antigas",
+  ISSUANCE_CHECK: "Conferência para emitir",
 };
 
 export interface FiscalCapability {
@@ -154,6 +155,41 @@ export interface SyncResult {
   fiscalStatus: FiscalStatus;
   error: { code: string; message: string; retryable: boolean } | null;
 }
+
+export interface IssuanceCheck {
+  code: "PAYMENT" | "CHANNEL" | "SHIPMENT" | "INVOICE" | "CART" | "LISTINGS";
+  status: "OK" | "BLOCKED" | "PENDING" | "UNKNOWN";
+  message: string;
+  details: string[];
+}
+export interface IssuanceView {
+  order: {
+    id: string;
+    internalNumber: string;
+    externalOrderId: string | null;
+    packId: string | null;
+    account: string | null;
+    totalAmount: string;
+    purchasedAt: string | null;
+    fiscalStatus: FiscalStatus;
+    logisticType: string | null;
+  };
+  situation: "READY" | "BLOCKED" | "TO_CHECK" | "NOT_APPLICABLE";
+  checks: IssuanceCheck[];
+  checkedAt: string | null;
+}
+
+export const listWithoutInvoice = (page: number, limit: number) =>
+  apiRequest<{
+    data: IssuanceView[];
+    meta: { total: number; page: number; limit: number };
+  }>(`/fiscal/issuance?page=${page}&limit=${limit}`);
+
+/** Reads the marketplace and tells what is missing. Never issues. */
+export const checkIssuance = (orderId: string) =>
+  apiRequest<IssuanceView>(`/fiscal/orders/${orderId}/issuance-check`, {
+    method: "POST",
+  });
 
 export const fiscalPermissions = () =>
   apiRequest<string[]>("/fiscal/permissions").catch(() => [] as string[]);

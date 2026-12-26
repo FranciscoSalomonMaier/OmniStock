@@ -529,6 +529,11 @@ let db, httpApp;
   const mod = await Test.createTestingModule({
     controllers: [FiscalDocumentsController],
     providers: [
+      {
+        provide: require('../../src/fiscal/fiscal-issuance.service')
+          .FiscalIssuanceService,
+        useValue: {},
+      },
       { provide: DataSource, useValue: db },
       { provide: FiscalDocumentsService, useValue: docs },
       { provide: FiscalXmlService, useValue: xml },

@@ -22,7 +22,12 @@ const sources = (dir: string): string[] =>
  */
 describe('fiscal module safety rails', () => {
   it('fiscal code only calls read-only Mercado Livre client methods', () => {
-    const allowed = new Set(['getOrderInvoice', 'getInvoiceXml']);
+    const allowed = new Set([
+      'getOrderInvoice',
+      'getInvoiceXml',
+      'getShipmentItems',
+      'getCanInvoice',
+    ]);
     const called = new Set<string>();
     for (const file of sources('.'))
       for (const m of read(file).matchAll(/this\.api\.(\w+)\(/g))
@@ -37,7 +42,9 @@ describe('fiscal module safety rails', () => {
     );
     for (const block of client.split(/\n {2}(?=[a-zA-Z]+\()/))
       if (
-        /invoices|fiscal_documents|invoice_data|fiscal_information/.test(block)
+        /invoices|fiscal_documents|invoice_data|fiscal_information|can_invoice/.test(
+          block,
+        )
       )
         expect(block).not.toMatch(/method:\s*'(POST|PUT|PATCH|DELETE)'/);
   });

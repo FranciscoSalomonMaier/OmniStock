@@ -1,0 +1,75 @@
+.issuance > ul,
+.issuance-details {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.issuance > ul {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+}
+.issuance > ul > li {
+  display: grid;
+  grid-template-columns: 1.2em 1fr;
+  gap: 6px;
+  line-height: 1.4;
+}
+.issuance > ul > li > span {
+  font-weight: 700;
+}
+.issuance li.OK > span {
+  color: #096c3b;
+}
+.issuance li.BLOCKED > span {
+  color: #a71919;
+}
+.issuance li.UNKNOWN > span,
+.issuance li.PENDING > span {
+  color: #7a5600;
+}
+.issuance-details li {
+  color: #5c7266;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.issuance-badge {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 99px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #466453;
+  background: #eef3f0;
+}
+.issuance-badge.READY {
+  color: #096c3b;
+  background: #e2f5ea;
+}
+.issuance-badge.BLOCKED {
+  color: #a71919;
+  background: #fff0f0;
+}
+.issuance-badge.TO_CHECK {
+  color: #7a5600;
+  background: #fff7e0;
+}
+.issuance-box {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid #d8e3dc;
+  border-radius: 10px;
+  background: #f6faf7;
+}
+.issuance-box h3 {
+  margin-top: 0;
+}
+.fiscal-table td .issuance ul {
+  padding-left: 0;
+}
+.fiscal-table td .issuance > ul {
+  margin: 10px 0;
+}
+.issuance-box > button {
+  margin-top: 10px;
+}

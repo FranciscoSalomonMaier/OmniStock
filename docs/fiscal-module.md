@@ -136,6 +136,8 @@ Prefixo `/api`, JWT e `X-Company-Id` validado contra associação ativa real do 
 | `/fiscal/tax-rules/:id` | GET, PATCH nova versão |
 | `/fiscal/tax-rules/:id/activate`, `/deactivate`, `/submit-review`, `/approve` | POST |
 | `/fiscal/readiness/company/:establishmentId`, `/product/:productId`, `/order/:orderId` | GET |
+| `/fiscal/issuance` | GET paginado: vendas pagas fora do Full sem nota (só dados do Omni) |
+| `/fiscal/orders/:orderId/issuance-check` | POST: confere no Mercado Livre se o pedido pode ter nota (só leitura) |
 | `/fiscal/audit` | GET paginado, somente leitura |
 
 Swagger: `/api/docs`, tag Fiscal, DTOs e operações documentados. Listagens usam `page`, `limit` (até 100), `productId` e `fiscalEstablishmentId` quando aplicáveis. Pipe global rejeita campos inesperados; IDs usam ParseUUIDPipe. Rate limit global existente continua ativo. Erros de banco fiscal são sanitizados; log contém evento/código, nunca conteúdo de documento ou credenciais. Não configure DB_LOGGING em produção para registrar parâmetros fiscais indiscriminadamente.
@@ -359,3 +361,23 @@ Somente frontend; nenhuma rota nova na API.
 - **Fiscal > Notas fiscais** (`/fiscal/documents`): lista com filtros por situação, conta, período (dias no fuso do usuário, fim inclusivo), número da nota e pedido; links para os pedidos e download do XML.
 - **Fiscal > Marketplaces** (`/fiscal/channels`): situação do faturador declarada por conta (alteração com justificativa e controle de versão), capacidades por tipo de logística e relatório de dados fiscais dos produtos anunciados no Mercado Livre.
 - O XML é baixado pela API autenticada e salvo pelo navegador; nunca há URL pública do arquivo.
+
+## Conferência antes de emitir (somente leitura)
+
+Mostra se um pedido poderia ter a nota pedida e o que falta. Não existe rota, botão nem capacidade de emissão; `fiscal-safety.spec.ts` continua limitando o código fiscal a chamadas de leitura.
+
+| Conferência | Origem |
+|---|---|
+| Pagamento aprovado e pedido não cancelado | Omni |
+| Conta conectada e faturador não desativado | Omni |
+| Tipo de envio conhecido e fora do Full | Omni |
+| Ainda não há nota | `GET /users/{id}/invoices/orders/{order}` (mesma consulta do botão, registrada no histórico) |
+| Todos os pedidos do mesmo envio estão no Omni, pagos e sem nota | `GET /shipments/{id}/items` |
+| Anúncios com dados fiscais completos | `GET /can_invoice/items/{item}` ou `/variations/{variation}` |
+
+- Um impedimento já conhecido no Omni encerra a conferência sem chamar o Mercado Livre.
+- Falha ou resposta incompleta do Mercado Livre aparece como "não foi possível conferir" e o pedido nunca fica como pronto.
+- "Pronto" vale para o momento da conferência e não garante a autorização da SEFAZ. O resultado não é gravado.
+- A permissão do aplicativo para `can_invoice` ainda não foi confirmada em produção. Sem ela, a conferência dos anúncios mostra a recusa do Mercado Livre.
+- Telas: seção Fiscal do pedido e **Fiscal > Pedidos sem nota** (`/fiscal/issuance`). Conferir exige `fiscal.documents.sync`; ver a lista, `fiscal.documents.read`.
+- Sem migration.

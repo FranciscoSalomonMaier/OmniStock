@@ -13,6 +13,22 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { FiscalStatus } from '../orders/enums/order.enums';
 
+export class FiscalIssuanceQueryDto {
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
+
 export class FiscalDocumentsQueryDto {
   @ApiProperty({ required: false, enum: FiscalStatus })
   @IsOptional()

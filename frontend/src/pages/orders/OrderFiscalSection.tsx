@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../services/api";
+import { IssuanceResult } from "../fiscal/IssuanceResult";
 import {
   capabilityLabel,
+  checkIssuance,
   capabilityModeLabel,
   downloadFiscalXml,
   eventLabel,
@@ -15,6 +17,7 @@ import {
   orderFiscal,
   sourceLabel,
   syncOrderFiscal,
+  type IssuanceView,
   type OrderFiscalView,
 } from "../fiscal/fiscal-documents";
 
@@ -47,6 +50,7 @@ export function OrderFiscalSection({
     [permissions, setPermissions] = useState<string[]>([]),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
+    [lastCheck, setLastCheck] = useState<IssuanceView | null>(null),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -96,6 +100,20 @@ export function OrderFiscalSection({
       setBusy(false);
     }
   }
+  async function check() {
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      setLastCheck(await checkIssuance(orderId));
+      setRevision((n) => n + 1);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao conferir o pedido.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function download(doc: { id: string; accessKey: string | null }) {
     setBusy(true);
     setError("");
@@ -130,6 +148,13 @@ export function OrderFiscalSection({
   const canXml =
     view.capabilities.DOWNLOAD_XML?.implemented &&
     can("fiscal.documents.download_xml");
+  const canCheck =
+    can("fiscal.documents.sync") &&
+    view.channel?.channelCode === "MERCADO_LIVRE" &&
+    view.logisticType !== "fulfillment" &&
+    !["AUTHORIZED", "PROCESSING", "CANCELED"].includes(status);
+  // The page may be reused for another order.
+  const issuance = lastCheck?.order.id === orderId ? lastCheck : null;
   const xmlReady = (d: { status: string; accessKey: string | null }) =>
     !!d.accessKey && ["AUTHORIZED", "CANCELED"].includes(d.status);
 
@@ -285,6 +310,26 @@ export function OrderFiscalSection({
             ))}
           </ul>
         </>
+      )}
+
+      {(canCheck || issuance) && (
+        <div className="issuance-box">
+          <h3>Este pedido pode ter nota?</h3>
+          <p className="muted">
+            O Omni confere o pedido no Mercado Livre e mostra o que falta.
+            Nenhuma nota é emitida.
+          </p>
+          {issuance && <IssuanceResult view={issuance} />}
+          {canCheck && (
+            <button disabled={busy} onClick={() => void check()}>
+              {busy
+                ? "Aguarde…"
+                : issuance
+                  ? "Conferir de novo"
+                  : "Conferir pedido"}
+            </button>
+          )}
+        </div>
       )}
 
       <h3>Ações no marketplace</h3>

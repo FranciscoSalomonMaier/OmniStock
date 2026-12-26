@@ -10,6 +10,7 @@ import {
   FiscalOperation as Op,
   InvoiceQueryInput,
   InvoiceQueryProvider,
+  IssuanceCheckProvider,
   XmlDownloadInput,
   XmlDownloadProvider,
 } from './fiscal-provider.contracts';
@@ -40,7 +41,7 @@ const PANEL = 'no painel do Mercado Livre (Faturamento > Notas fiscais)';
  */
 @Injectable()
 export class MercadoLivreFiscalProvider
-  implements InvoiceQueryProvider, XmlDownloadProvider
+  implements InvoiceQueryProvider, XmlDownloadProvider, IssuanceCheckProvider
 {
   readonly channelCode = SalesChannelCode.MERCADO_LIVRE;
   readonly name = 'MERCADO_LIVRE_FATURADOR';
@@ -86,6 +87,40 @@ export class MercadoLivreFiscalProvider
         return null;
       throw error;
     }
+  }
+
+  /** GET only. Each seller only sees its own orders of the shipment. */
+  async shipmentOrders(
+    input: Parameters<IssuanceCheckProvider['shipmentOrders']>[0],
+  ) {
+    const items = await this.api.getShipmentItems(
+      input.accessToken,
+      input.externalShipmentId,
+    );
+    return [
+      ...new Set(
+        items
+          .filter((i) => String(i.sender_id ?? i.seller_id) === input.accountId)
+          .map((i) => String(i.order_id)),
+      ),
+    ];
+  }
+
+  /** GET only (envio-dos-dados-fiscais, can_invoice). */
+  async canInvoiceListing(
+    input: Parameters<IssuanceCheckProvider['canInvoiceListing']>[0],
+  ) {
+    const { status } = await this.api.getCanInvoice(
+      input.accessToken,
+      input.externalItemId,
+      input.externalVariationId,
+    );
+    if (typeof status !== 'boolean')
+      throw new MarketplaceConnectorError(
+        'INVALID_PROVIDER_RESPONSE',
+        'O Mercado Livre não informou se o anúncio pode ser faturado.',
+      );
+    return status;
   }
 
   getCapabilities({ logisticType }: FiscalCapabilityContext) {
