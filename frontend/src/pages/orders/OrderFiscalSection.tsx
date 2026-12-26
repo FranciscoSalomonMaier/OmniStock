@@ -389,7 +389,11 @@ export function OrderFiscalSection({
           return (
             <li key={op}>
               <strong>{capabilityLabel[op]}</strong>{" "}
-              <span className="order-badge">{capabilityModeLabel[c.mode]}</span>
+              <span className="order-badge">
+                {c.mode === "API" && !c.implemented
+                  ? capabilityModeLabel.MANUAL
+                  : capabilityModeLabel[c.mode]}
+              </span>
               {c.guidance && <span> {c.guidance}</span>}
               {c.reference && (
                 <>
